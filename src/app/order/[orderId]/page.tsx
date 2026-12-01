@@ -210,6 +210,8 @@ export default async function OrderPage({
         <p className="font-deva text-center text-[11px] text-brand-500">
           {copy.bookmark}
         </p>
+        {/* Legal-advice request, big and bold right after the download (owner, 1 Dec). */}
+        <ConsultCard productId={order.product_id} locale={textLocale} prominent className="my-3" />
         <WhatsAppOptIn
           orderId={orderId}
           token={token}
@@ -218,8 +220,6 @@ export default async function OrderPage({
           delivered={Boolean(order.delivered || order.whatsapp_number)}
           waitForAutoMs={waitForAutoMs}
         />
-        {/* Paid consultation on this book's topic (client, 28 Nov). */}
-        <ConsultCard productId={order.product_id} locale={textLocale} className="mt-2" />
         <a href={supportHref} className="font-deva flex items-center justify-center gap-1.5 pt-2 text-xs font-semibold text-brand-teal hover:underline">
           <MessageCircle className="h-3.5 w-3.5" aria-hidden="true" /> {copy.help}
         </a>
