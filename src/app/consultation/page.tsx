@@ -4,12 +4,12 @@ import { getAllProducts } from "@/lib/products";
 import { isTopic, topicForBook } from "@/lib/consult-copy";
 
 export const metadata: Metadata = {
-  title: "तज्ञ सल्ला · Expert consultation",
-  description: "जमीन, वारसा, RTI, विवाह, ग्रामपंचायत अशा विषयांवर फोन / WhatsApp / व्हिडिओ कॉलवर मार्गदर्शन — ₹999.",
+  title: "कायदेशीर सल्ला · Legal advice",
+  description: "कायदेशीर सल्ला हवा आहे? तुमची माहिती भरा — आमची टीम तुम्हाला कॉल करेल. जमीन, वारसा, RTI, विवाह, ग्रामपंचायत व इतर प्रश्न.",
 };
 
 /**
- * Paid consultation booking (client, 28 Nov). ?book=<id> opens on that book's
+ * Legal-advice request (free to send since 1 Dec; team calls). ?book=<id> opens on that book's
  * topic ("you bought X"); ?topic=<key> picks a topic; otherwise the buyer chooses.
  */
 export default async function ConsultationPage({ searchParams }: PageProps<"/consultation">) {

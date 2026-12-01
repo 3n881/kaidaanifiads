@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Ban, CalendarClock, CheckCircle2, Loader2, RotateCcw, StickyNote } from "lucide-react";
+import { Ban, CalendarClock, CheckCircle2, Loader2, PhoneCall, RotateCcw, StickyNote, ThumbsDown } from "lucide-react";
 import { updateConsultationAction } from "@/app/dashboard/actions";
 import type { ConsultStatus } from "@/lib/consultations";
 
@@ -32,16 +32,21 @@ export default function ConsultActions({ id, status, scheduledFor, note }: { id:
       <Icon className="h-3.5 w-3.5" aria-hidden="true" /> {label}
     </button>
   );
-  const paidLike = status === "paid" || status === "scheduled";
+  const open = status === "new" || status === "paid" || status === "contacted";
+  const closed = status === "not_interested" || status === "cancelled";
+  const wasPaid = status === "paid" || Boolean(scheduledFor && status === "cancelled");
 
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap gap-2">
-        {paidLike && button(status === "scheduled" ? "Change time" : "Schedule", CalendarClock, () => setPanel(panel === "schedule" ? "" : "schedule"))}
+        {(status === "new" || status === "paid") && button("Called", PhoneCall, () => run({ status: "contacted" }))}
+        {(open || status === "scheduled") && button(status === "scheduled" ? "Change time" : "Schedule", CalendarClock, () => setPanel(panel === "schedule" ? "" : "schedule"), "border border-brand-200 bg-white text-brand-700")}
         {status === "scheduled" && button("Done", CheckCircle2, () => run({ status: "done" }), "bg-green-600 text-white")}
         {button("Note", StickyNote, () => setPanel(panel === "note" ? "" : "note"), "border border-brand-200 bg-white text-brand-700")}
-        {paidLike && button("Cancel", Ban, () => run({ status: "cancelled" }, "Cancel this consultation? (Refund it in Razorpay if needed, then mark Refunded.)"), "border border-danger-500/30 bg-white text-danger-600")}
-        {(status === "cancelled" || paidLike) && button("Refunded", RotateCcw, () => run({ status: "refunded" }, "Mark as refunded? Do the refund in Razorpay first."), "border border-brand-200 bg-white text-brand-700")}
+        {(open || status === "scheduled") && button("Not interested", ThumbsDown, () => run({ status: "not_interested" }), "border border-brand-200 bg-white text-brand-700")}
+        {status === "scheduled" && button("Cancel", Ban, () => run({ status: "cancelled" }, "Cancel this consultation?"), "border border-danger-500/30 bg-white text-danger-600")}
+        {closed && button("Reopen", RotateCcw, () => run({ status: "contacted" }), "border border-brand-200 bg-white text-brand-700")}
+        {wasPaid && button("Refunded", RotateCcw, () => run({ status: "refunded" }, "Mark as refunded? Do the refund in Razorpay first."), "border border-brand-200 bg-white text-brand-700")}
         {pending && <Loader2 className="h-4 w-4 animate-spin text-brand-400" aria-hidden="true" />}
       </div>
       {panel === "schedule" && (

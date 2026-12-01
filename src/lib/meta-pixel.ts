@@ -109,7 +109,7 @@ export function takeQuietAddressChange(): boolean {
 }
 
 export function trackPixel(
-  event: "PageView" | "ViewContent" | "InitiateCheckout" | "Purchase",
+  event: "PageView" | "ViewContent" | "InitiateCheckout" | "Purchase" | "Lead",
   params?: Record<string, unknown>,
   eventId?: string,
 ): void {

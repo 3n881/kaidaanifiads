@@ -7,13 +7,14 @@ import { requireAdmin } from "./auth";
 import type { ConsultForm } from "./consult-form";
 
 // ---------------------------------------------------------------------------
-// Paid consultation bookings (migration 020, client 28 Nov): ₹999 online via
-// Razorpay; the admin then fixes the time (Paid → Scheduled → Done).
-// Same payment safety as e-books / printed books: signature-checked confirm,
-// webhook routing, 10-min check.
+// Legal-advice requests (migration 020 + 021). Since 1 Dec they are FREE to
+// send: saved as "new", the team calls (New → Called → Scheduled → Done, or
+// Not interested) and agrees fee / time on the call. 28 Nov – 1 Dec they were
+// ₹999 online bookings — the Razorpay helpers below stay for those (webhook,
+// 10-min check) and for switching payment back on.
 // ---------------------------------------------------------------------------
 
-export const CONSULT_STATUSES = ["pending_payment", "paid", "failed", "scheduled", "done", "cancelled", "refunded"] as const;
+export const CONSULT_STATUSES = ["new", "contacted", "scheduled", "done", "not_interested", "cancelled", "pending_payment", "paid", "failed", "refunded"] as const;
 export type ConsultStatus = (typeof CONSULT_STATUSES)[number];
 
 export interface ConsultBooking {
@@ -27,7 +28,7 @@ export interface ConsultBooking {
   phone: string;
   district: string;
   description: string;
-  preferred_date: string;
+  preferred_date: string | null;
   preferred_slot: string;
   mode: string;
   language: string;
@@ -37,6 +38,7 @@ export interface ConsultBooking {
   razorpay_payment_id: string | null;
   paid_at: string | null;
   scheduled_for: string | null;
+  contacted_at: string | null;
   done_at: string | null;
   admin_note: string | null;
   utm_campaign: string | null;
@@ -45,11 +47,11 @@ export interface ConsultBooking {
 
 const newBookingNo = () => `C-${crypto.randomBytes(3).toString("hex").toUpperCase()}`;
 
+/** Saves a free advice request (status "new"). */
 export async function createConsultBooking(input: {
   form: ConsultForm;
   productId: number | null;
   locale: string;
-  amount: number;
   visit?: Record<string, unknown> | null;
 }): Promise<{ id: string; bookingNo: string }> {
   const admin = getSupabaseAdmin();
@@ -67,12 +69,11 @@ export async function createConsultBooking(input: {
         phone: f.phone,
         district: f.district,
         description: f.description,
-        preferred_date: f.date,
         preferred_slot: f.slot,
         mode: f.mode,
         language: f.language,
-        amount: input.amount,
-        status: "pending_payment",
+        amount: 0,
+        status: "new",
         ...(input.visit ?? {}),
       })
       .select("id")
@@ -167,7 +168,7 @@ export async function reconcileConsultations(hours = 48): Promise<{ pending: num
 // Dashboard
 // ---------------------------------------------------------------------------
 
-export const CONSULT_TABS = ["todo", "all", "scheduled", "done", "pending_payment", "cancelled"] as const;
+export const CONSULT_TABS = ["todo", "contacted", "scheduled", "done", "closed", "all"] as const;
 export type ConsultTab = (typeof CONSULT_TABS)[number];
 
 export async function getConsultationsView(filters: { tab: ConsultTab; q: string }) {
@@ -180,21 +181,19 @@ export async function getConsultationsView(filters: { tab: ConsultTab; q: string
     throw new Error(error.message);
   }
   const all = data;
+  // "To call" = new requests (and any paid booking from the ₹999 days not yet handled).
   const inTab = (o: ConsultBooking, tab: ConsultTab) =>
     tab === "all" ? true
-      : tab === "todo" ? o.status === "paid"
-        : tab === "pending_payment" ? o.status === "pending_payment" || o.status === "failed"
-          : tab === "cancelled" ? o.status === "cancelled" || o.status === "refunded"
-            : o.status === tab;
+      : tab === "todo" ? o.status === "new" || o.status === "paid"
+        : tab === "closed" ? ["not_interested", "cancelled", "refunded", "pending_payment", "failed"].includes(o.status)
+          : o.status === tab;
   const counts = Object.fromEntries(CONSULT_TABS.map((tab) => [tab, all.filter((o) => inTab(o, tab)).length])) as Record<ConsultTab, number>;
-  const paidStatuses: ConsultStatus[] = ["paid", "scheduled", "done"];
-  const revenue = all.filter((o) => paidStatuses.includes(o.status)).reduce((s, o) => s + o.amount, 0);
   const q = filters.q.trim().toLowerCase();
   const digits = q.replace(/\D/g, "");
   const rows = all
     .filter((o) => inTab(o, filters.tab))
     .filter((o) => !q || o.booking_no.toLowerCase().includes(q.replace(/^#/, "")) || (digits.length >= 3 && o.phone.includes(digits)) || o.name.toLowerCase().includes(q) || o.district.toLowerCase().includes(q));
-  return { ready: true as const, rows, counts, revenue, total: all.length };
+  return { ready: true as const, rows, counts, total: all.length };
 }
 
 /** Admin: schedule (date + time), mark done, cancel / refunded, notes. */
@@ -204,8 +203,9 @@ export async function updateConsultation(id: string, change: { status?: ConsultS
   const patch: Record<string, unknown> = { updated_at: now };
   if (change.status) {
     patch.status = change.status;
+    if (change.status === "contacted") patch.contacted_at = now;
     if (change.status === "done") patch.done_at = now;
-    if (change.status === "cancelled" || change.status === "refunded") patch.cancelled_at = now;
+    if (change.status === "cancelled" || change.status === "refunded" || change.status === "not_interested") patch.cancelled_at = now;
   }
   if (change.scheduledFor !== undefined) patch.scheduled_for = change.scheduledFor;
   if (change.note !== undefined) patch.admin_note = change.note.trim().slice(0, 1000) || null;
