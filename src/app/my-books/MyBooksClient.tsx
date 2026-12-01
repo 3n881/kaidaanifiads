@@ -6,6 +6,7 @@ import { ArrowLeft, BookOpen, ChevronRight, HelpCircle, MessageCircle, Phone, Se
 import { SITE, type Product } from "@/data/catalog";
 import CoverImage from "@/components/CoverImage";
 import { useLanguage } from "@/components/LanguageProvider";
+import ConsultCard from "@/components/ConsultCard";
 import { getSavedOrders, orderHref, type SavedOrder } from "@/lib/purchases";
 import { sendMyBooks } from "./actions";
 import { NEW_VERSION_TEXT } from "@/lib/stale-action";
@@ -221,6 +222,9 @@ export default function MyBooksClient({ combos }: { combos: Product[] }) {
             </div>
           )}
         </div>
+
+        {/* Legal-advice request, big and bold (owner, 1 Dec) — the team calls. */}
+        <ConsultCard productId={null} locale={locale} prominent className="mt-6" />
 
         {/* combos upsell */}
         {combos.length > 0 && (
