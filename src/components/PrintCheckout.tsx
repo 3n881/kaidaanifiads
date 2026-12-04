@@ -11,7 +11,7 @@ import { checkAddress, INDIAN_STATES, type AddressField, type PrintAddress } fro
 import { COD_FEE, PRINT_COPY, PRINT_PRICE, printTotal, type PrintPayment } from "@/lib/print-copy";
 import { useLanguage } from "./LanguageProvider";
 import { SITE } from "@/data/catalog";
-import { loadRazorpayScript, openRazorpay, type RazorpaySuccess } from "@/lib/razorpay-client";
+import { loadRazorpayScript, openRazorpay, razorpayDescription, type RazorpaySuccess } from "@/lib/razorpay-client";
 import { pixelProduct, trackPixel } from "@/lib/meta-pixel";
 import { visitForCheckout } from "@/lib/visit-tracking";
 
@@ -150,7 +150,7 @@ export default function PrintCheckout({ product: source }: { product: Product })
       amount: rz.amount,
       currency: rz.currency,
       name: SITE.name,
-      description: `${pt.print} · ${product.title}`.slice(0, 250),
+      description: razorpayDescription(`${pt.print} · ${product.title}`),
       order_id: rz.orderId,
       prefill: rz.prefill,
       readonly: { contact: true },

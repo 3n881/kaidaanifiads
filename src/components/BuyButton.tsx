@@ -14,6 +14,7 @@ import { pixelProduct, trackPixel } from "@/lib/meta-pixel";
 import { trackVisit, visitForCheckout } from "@/lib/visit-tracking";
 import { startOrderPresence } from "@/lib/order-presence";
 import { NOT_PAID_COPY } from "@/lib/lead-copy";
+import { razorpayDescription } from "@/lib/razorpay-client";
 import { BUY_FORM_COPY } from "@/lib/buy-copy";
 import { cleanBuyerName, cleanIndianMobile, loadSavedBuyer, saveBuyer } from "@/lib/buyer";
 
@@ -311,7 +312,7 @@ function BuyModal({
           amount: data.amount ?? product.price * 100,
           currency: data.currency || "INR",
           name: SITE.name,
-          description: data.productTitle,
+          description: razorpayDescription(data.productTitle ?? ""),
           order_id: data.razorpayOrderId ?? "",
           theme: { color: "#0A2342" },
           // Number from our popup: filled in and locked, so Razorpay doesn't

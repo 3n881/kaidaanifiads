@@ -31,3 +31,22 @@ export function openRazorpay(options: Record<string, unknown>): RazorpayCheckout
   checkout.open();
   return checkout;
 }
+
+/**
+ * Razorpay refuses a checkout `description` over 255 BYTES ("the length must be
+ * no more than 255"). Marathi letters take 3 bytes each, so a 115-letter title
+ * (book #40, 285 bytes) broke the popup on 4 Dec. Cuts on whole letters and adds "…".
+ */
+export function razorpayDescription(text: string, maxBytes = 250): string {
+  const enc = new TextEncoder();
+  const clean = String(text ?? "").replace(/\s+/g, " ").trim();
+  if (enc.encode(clean).length <= maxBytes) return clean;
+  const seg = typeof Intl !== "undefined" && "Segmenter" in Intl ? [...new Intl.Segmenter().segment(clean)].map((s) => s.segment) : Array.from(clean);
+  let out = "";
+  const room = maxBytes - enc.encode("…").length;
+  for (const g of seg) {
+    if (enc.encode(out + g).length > room) break;
+    out += g;
+  }
+  return out.trimEnd() + "…";
+}
