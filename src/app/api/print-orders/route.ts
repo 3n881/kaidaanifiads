@@ -5,7 +5,7 @@ import { createOrderAccessToken, createRazorpayOrder, isRazorpayConfigured, razo
 import { getProductBySlug } from "@/lib/products";
 import { localizedTitle, normalizeLocale } from "@/lib/i18n";
 import { checkAddress } from "@/lib/print-address";
-import { printTotal, type PrintPayment } from "@/lib/print-copy";
+import { printOnlineAllowed, printTotal, type PrintPayment } from "@/lib/print-copy";
 import { createPrintOrder, markPrintOrderPaid, setPrintRazorpayOrder } from "@/lib/print-orders";
 import { cleanId, cleanVisitSource } from "@/lib/visit-events";
 
@@ -44,17 +44,17 @@ export async function POST(req: NextRequest) {
   } catch {
     return NextResponse.json({ error: "bad request" }, { status: 400 });
   }
-  // Cash on Delivery only (client, 28 Nov). Set to true to offer online payment again
-  // (the Razorpay path below, /confirm, the webhook and the 10-min check are all kept).
-  const ONLINE_PAYMENT = false;
-  const payment: PrintPayment | null =
-    body.payment === "cod" ? "cod" : body.payment === "online" && ONLINE_PAYMENT ? "online" : null;
-  if (!payment) return NextResponse.json({ error: "payment" }, { status: 400 });
+  // Cash on Delivery for every book (client, 28 Nov); online payment only for the books in
+  // ONLINE_PRINT_BOOK_IDS (client, 6 Dec: #16 RTI 3-in-1) — checked below once the book is known.
+  const asked: PrintPayment | null = body.payment === "cod" ? "cod" : body.payment === "online" ? "online" : null;
+  if (!asked) return NextResponse.json({ error: "payment" }, { status: 400 });
   const { address, bad } = checkAddress((body.address ?? {}) as Record<string, unknown>);
   if (bad.length) return NextResponse.json({ error: "address", fields: bad }, { status: 400 });
 
   const product = await getProductBySlug(String(body.slug ?? "")).catch(() => null);
   if (!product) return NextResponse.json({ error: "book not found" }, { status: 404 });
+  if (asked === "online" && !printOnlineAllowed(product.id)) return NextResponse.json({ error: "payment" }, { status: 400 });
+  const payment: PrintPayment = asked;
   // Counted only for complete orders (a buyer fixing typos isn't limited).
   if (limited(ip)) return NextResponse.json({ error: BUSY }, { status: 429 });
   const locale = normalizeLocale(body.locale);

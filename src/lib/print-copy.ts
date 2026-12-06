@@ -10,6 +10,12 @@ export const COD_FEE = 50;
 export type PrintPayment = "online" | "cod";
 export const printTotal = (payment: PrintPayment) => PRINT_PRICE + (payment === "cod" ? COD_FEE : 0);
 
+// Books whose printed copy can ALSO be paid online (₹399, free delivery) — client, 6 Dec:
+// only #16 RTI ब्रह्मास्त्र 3-in-1. Every other printed book stays Cash on Delivery only.
+// The server checks this list too, so a browser can't pick online for another book.
+export const ONLINE_PRINT_BOOK_IDS: readonly number[] = [16];
+export const printOnlineAllowed = (productId: number) => ONLINE_PRINT_BOOK_IDS.includes(productId);
+
 export const PRINT_COPY: Record<Locale, {
   // book page
   formatTitle: string;
@@ -22,6 +28,8 @@ export const PRINT_COPY: Record<Locale, {
   printOrderShort: string;
   printNotice: string;
   payOnDelivery: string;
+  printNoticeBoth: string;
+  payBoth: string;
   priceBreakdown: (book: number, fee: number) => string;
   codOnlyTitle: string;
   codOnlyNote: (total: number) => string;
@@ -101,6 +109,8 @@ export const PRINT_COPY: Record<Locale, {
     printOrderShort: "छापील पुस्तक मागवा",
     printNotice: "📦 छापील पुस्तक तुमच्या पत्त्यावर पाठवले जाईल · फक्त कॅश ऑन डिलिव्हरी: पुस्तक हातात आल्यावर पैसे द्या. ऑर्डर कन्फर्म करण्यासाठी आम्ही तुम्हाला कॉल किंवा मेसेज करू.",
     payOnDelivery: "कॅश ऑन डिलिव्हरी · पुस्तक हातात आल्यावर पैसे द्या",
+    printNoticeBoth: "📦 छापील पुस्तक तुमच्या पत्त्यावर पाठवले जाईल · ऑनलाइन पेमेंट (डिलिव्हरी मोफत) किंवा कॅश ऑन डिलिव्हरी — तुम्ही निवडा.",
+    payBoth: "ऑनलाइन पेमेंट किंवा कॅश ऑन डिलिव्हरी",
     priceBreakdown: (book, fee) => `पुस्तक ₹${book} + डिलिव्हरी ₹${fee} · कॅश ऑन डिलिव्हरी`,
     codOnlyTitle: "पेमेंट: कॅश ऑन डिलिव्हरी (COD)",
     codOnlyNote: (total) => `तुमची ऑर्डर कन्फर्म करण्यासाठी आम्ही तुम्हाला कॉल किंवा मेसेज करू. पुस्तक हातात आल्यावर कुरिअरवाल्याला ₹${total} रोख द्या.`,
@@ -178,6 +188,8 @@ export const PRINT_COPY: Record<Locale, {
     printOrderShort: "छपी किताब मंगवाएँ",
     printNotice: "📦 छपी किताब आपके पते पर भेजी जाएगी · केवल कैश ऑन डिलीवरी: किताब हाथ में आने पर भुगतान करें। ऑर्डर कन्फर्म करने के लिए हम आपको कॉल या मैसेज करेंगे।",
     payOnDelivery: "कैश ऑन डिलीवरी · किताब हाथ में आने पर भुगतान करें",
+    printNoticeBoth: "📦 छपी किताब आपके पते पर भेजी जाएगी · ऑनलाइन भुगतान (डिलीवरी मुफ्त) या कैश ऑन डिलीवरी — आप चुनें।",
+    payBoth: "ऑनलाइन भुगतान या कैश ऑन डिलीवरी",
     priceBreakdown: (book, fee) => `किताब ₹${book} + डिलीवरी ₹${fee} · कैश ऑन डिलीवरी`,
     codOnlyTitle: "भुगतान: कैश ऑन डिलीवरी (COD)",
     codOnlyNote: (total) => `आपका ऑर्डर कन्फर्म करने के लिए हम आपको कॉल या मैसेज करेंगे। किताब हाथ में आने पर कूरियर वाले को ₹${total} नकद दें।`,
@@ -255,6 +267,8 @@ export const PRINT_COPY: Record<Locale, {
     printOrderShort: "Order printed book",
     printNotice: "📦 The printed book is shipped to your address · Cash on Delivery only: pay when it arrives. We will call or message you to confirm your order.",
     payOnDelivery: "Cash on Delivery · pay when the book arrives",
+    printNoticeBoth: "📦 The printed book is shipped to your address · Pay online (free delivery) or Cash on Delivery — your choice.",
+    payBoth: "Pay online or Cash on Delivery",
     priceBreakdown: (book, fee) => `Book ₹${book} + delivery ₹${fee} · Cash on Delivery`,
     codOnlyTitle: "Payment: Cash on Delivery (COD)",
     codOnlyNote: (total) => `We will call or message you to confirm your order. Pay ₹${total} in cash to the courier when the book arrives.`,

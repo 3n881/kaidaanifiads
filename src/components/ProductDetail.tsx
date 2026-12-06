@@ -45,7 +45,7 @@ import { useLanguage } from "./LanguageProvider";
 import { UI_COPY } from "@/lib/i18n";
 import { replaceProductAddress } from "@/lib/meta-pixel";
 import { PRODUCT_COPY } from "@/lib/product-copy";
-import { PRINT_COPY, PRINT_PRICE } from "@/lib/print-copy";
+import { PRINT_COPY, PRINT_PRICE, printOnlineAllowed } from "@/lib/print-copy";
 // Printed copy = Cash on Delivery only. The book page shows the book price (₹399);
 // the ₹50 COD delivery charge and the ₹449 total are shown on the checkout page (client, 28 Nov).
 
@@ -87,6 +87,8 @@ export default function ProductDetail({
   const copy = UI_COPY[editionLocale];
   const t = PRODUCT_COPY[editionLocale];
   const pt = PRINT_COPY[editionLocale];
+  // #16 RTI 3-in-1: printed copy can also be paid online (client, 6 Dec); other books COD only.
+  const printPayOnline = printOnlineAllowed(product.id);
   const printHref = `/print-order/${product.slug}`;
   const group = family.map((item) => localizeProduct(item, locale));
   const byId = new Map(group.map((item) => [item.id, item]));
@@ -250,7 +252,7 @@ export default function ProductDetail({
                   <span className="font-deva text-[10px] font-bold text-gray-500 sm:text-xs">{pt.print}</span>
                 </div>
                 <span className="font-deva mt-0.5 text-[10px] font-semibold text-gray-500">
-                  {pt.payOnDelivery}
+                  {printPayOnline ? pt.payBoth : pt.payOnDelivery}
                 </span>
               </div>
               <span className="font-deva ml-auto inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-white px-2 py-1 text-[10px] font-bold text-blue-800 md:text-xs">
@@ -294,7 +296,7 @@ export default function ProductDetail({
           {/* notices */}
           <div className="font-deva mb-3 space-y-1.5">
             <p className="rounded-lg border border-blue-100 bg-blue-50 px-3 py-1.5 text-[11px] font-medium text-blue-800">
-              {isPrint ? pt.printNotice : t.digitalOnly}
+              {isPrint ? (printPayOnline ? pt.printNoticeBoth : pt.printNotice) : t.digitalOnly}
             </p>
             {!isPrint && (
               <p className="rounded-lg border border-amber-100 bg-amber-50 px-3 py-1.5 text-[11px] font-medium text-amber-800">
