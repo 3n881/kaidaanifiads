@@ -87,7 +87,7 @@ export default function ProductDetail({
   const copy = UI_COPY[editionLocale];
   const t = PRODUCT_COPY[editionLocale];
   const pt = PRINT_COPY[editionLocale];
-  // #16 RTI 3-in-1: printed copy can also be paid online (client, 6 Dec); other books COD only.
+  // #16 RTI 3-in-1 and #32 Grampanchayat combo: printed copy can also be paid online (client, 6 + 12 Dec); others COD only.
   const printPayOnline = printOnlineAllowed(product.id);
   const printHref = `/print-order/${product.slug}`;
   const group = family.map((item) => localizeProduct(item, locale));

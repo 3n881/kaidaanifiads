@@ -42,7 +42,7 @@ export default function PrintCheckout({ product: source }: { product: Product })
   const [touched, setTouched] = useState<Partial<Record<AddressField, boolean>>>({});
   const [showAll, setShowAll] = useState(false);
   // Cash on Delivery only (client, 28 Nov), except the books in ONLINE_PRINT_BOOK_IDS (client,
-  // 6 Dec: #16 RTI 3-in-1), where the buyer picks online ₹399 (free delivery, chosen first) or COD ₹449.
+  // 6 Dec: #16 RTI 3-in-1; 12 Dec: #32 Grampanchayat combo), where the buyer picks online ₹399 (free delivery, chosen first) or COD ₹449.
   const canPayOnline = printOnlineAllowed(source.id);
   const [chosen, setPayment] = useState<PrintPayment>("online");
   const payment: PrintPayment = canPayOnline ? chosen : "cod";

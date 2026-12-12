@@ -11,9 +11,10 @@ export type PrintPayment = "online" | "cod";
 export const printTotal = (payment: PrintPayment) => PRINT_PRICE + (payment === "cod" ? COD_FEE : 0);
 
 // Books whose printed copy can ALSO be paid online (₹399, free delivery) — client, 6 Dec:
-// only #16 RTI ब्रह्मास्त्र 3-in-1. Every other printed book stays Cash on Delivery only.
+// #16 RTI ब्रह्मास्त्र 3-in-1; 12 Dec: + #32 ग्रामपंचायत संपूर्ण कॉम्बो (3 Book Set).
+// Every other printed book stays Cash on Delivery only.
 // The server checks this list too, so a browser can't pick online for another book.
-export const ONLINE_PRINT_BOOK_IDS: readonly number[] = [16];
+export const ONLINE_PRINT_BOOK_IDS: readonly number[] = [16, 32];
 export const printOnlineAllowed = (productId: number) => ONLINE_PRINT_BOOK_IDS.includes(productId);
 
 export const PRINT_COPY: Record<Locale, {

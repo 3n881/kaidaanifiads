@@ -45,7 +45,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "bad request" }, { status: 400 });
   }
   // Cash on Delivery for every book (client, 28 Nov); online payment only for the books in
-  // ONLINE_PRINT_BOOK_IDS (client, 6 Dec: #16 RTI 3-in-1) — checked below once the book is known.
+  // ONLINE_PRINT_BOOK_IDS (client: #16 RTI 3-in-1, #32 Grampanchayat combo) — checked below once the book is known.
   const asked: PrintPayment | null = body.payment === "cod" ? "cod" : body.payment === "online" ? "online" : null;
   if (!asked) return NextResponse.json({ error: "payment" }, { status: 400 });
   const { address, bad } = checkAddress((body.address ?? {}) as Record<string, unknown>);
