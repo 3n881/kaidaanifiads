@@ -194,7 +194,52 @@ export type PrintTab = (typeof PRINT_TABS)[number];
 /** "To do" = waiting for the admin: paid online, or COD to confirm / confirmed, not yet shipped. */
 const TODO: PrintStatus[] = ["paid", "cod_pending", "confirmed"];
 
-export async function getPrintOrdersView(filters: { tab: PrintTab; q: string }) {
+// Period filter (owner, 12 Dec), by the day the order was placed, in India time.
+export const PRINT_PERIODS = ["today", "yesterday", "week", "month", "all", "day", "custom"] as const;
+export type PrintPeriod = (typeof PRINT_PERIODS)[number];
+export type PrintFilters = { tab: PrintTab; q: string; period: PrintPeriod; day: string; from: string; to: string };
+
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const DAY = 24 * 3600_000;
+const IST = 5.5 * 3600_000;
+const istMidnight = (date: string) => Date.parse(`${date}T00:00:00+05:30`);
+const istToday = (now: number) => Math.floor((now + IST) / DAY) * DAY - IST;
+
+/** Reads ?tab, ?q, ?period, ?day, ?from, ?to (bad values fall back to the defaults). */
+export function parsePrintFilters(get: (key: string) => string): PrintFilters {
+  const date = (k: string) => (DATE_RE.test(get(k)) ? get(k) : "");
+  return {
+    tab: PRINT_TABS.find((t) => t === get("tab")) ?? "todo",
+    q: get("q").trim().slice(0, 60),
+    period: PRINT_PERIODS.find((p) => p === get("period")) ?? "all",
+    day: date("day"),
+    from: date("from"),
+    to: date("to"),
+  };
+}
+
+/** [start, end) in epoch ms, or null for "all" (and for a day / range not picked yet). */
+export function printPeriodRange(f: Pick<PrintFilters, "period" | "day" | "from" | "to">, now = Date.now()): [number, number] | null {
+  const today = istToday(now);
+  switch (f.period) {
+    case "today":
+      return [today, Infinity];
+    case "yesterday":
+      return [today - DAY, today];
+    case "week":
+      return [now - 7 * DAY, Infinity];
+    case "month":
+      return [now - 30 * DAY, Infinity];
+    case "day":
+      return f.day ? [istMidnight(f.day), istMidnight(f.day) + DAY] : null;
+    case "custom":
+      return f.from || f.to ? [f.from ? istMidnight(f.from) : 0, f.to ? istMidnight(f.to) + DAY : Infinity] : null;
+    default:
+      return null;
+  }
+}
+
+export async function getPrintOrdersView(filters: PrintFilters) {
   await requireAdmin();
   const admin = getSupabaseAdmin();
   const { data, error } = await fetchAll<PrintOrder>(() =>
@@ -204,7 +249,9 @@ export async function getPrintOrdersView(filters: { tab: PrintTab; q: string }) 
     if (error.code === "42P01") return { ready: false as const };
     throw new Error(error.message);
   }
-  const all = data;
+  // Only orders placed in the chosen period (tabs, counts and money follow it).
+  const range = printPeriodRange(filters);
+  const all = range ? data.filter((o) => { const t = Date.parse(o.created_at); return t >= range[0] && t < range[1]; }) : data;
   const counts = Object.fromEntries(PRINT_TABS.map((tab) => [tab, 0])) as Record<PrintTab, number>;
   for (const o of all) {
     counts.all++;

@@ -1,5 +1,5 @@
 import type { NextRequest } from "next/server";
-import { getPrintOrdersView, PRINT_TABS } from "@/lib/print-orders";
+import { getPrintOrdersView, parsePrintFilters } from "@/lib/print-orders";
 
 export const dynamic = "force-dynamic";
 
@@ -12,10 +12,9 @@ const cell = (v: unknown) => {
 
 /** Admin-only: printed orders of the current tab as a CSV address list for the courier. */
 export async function GET(req: NextRequest) {
-  const tab = PRINT_TABS.find((t) => t === req.nextUrl.searchParams.get("tab")) ?? "todo";
-  const q = (req.nextUrl.searchParams.get("q") ?? "").slice(0, 60);
-  // getPrintOrdersView checks the admin login.
-  const view = await getPrintOrdersView({ tab, q });
+  // Same tab, search and period as the page. getPrintOrdersView checks the admin login.
+  const filters = parsePrintFilters((k) => req.nextUrl.searchParams.get(k) ?? "");
+  const view = await getPrintOrdersView(filters);
   const rows = view.ready ? view.rows : [];
   const header = ["Order no", "Ordered (IST)", "Status", "Payment", "Collect on delivery ₹", "Amount ₹", "Book", "Name", "Mobile", "House / building", "Area / village", "Landmark", "City / taluka", "District", "State", "PIN code", "Courier", "Tracking", "Shipped (IST)"];
   const lines = rows.map((o) =>
@@ -47,7 +46,7 @@ export async function GET(req: NextRequest) {
   return new Response(`﻿${[header.map(cell).join(","), ...lines].join("\r\n")}\r\n`, {
     headers: {
       "Content-Type": "text/csv; charset=utf-8",
-      "Content-Disposition": `attachment; filename="printed-orders-${tab}-${day}.csv"`,
+      "Content-Disposition": `attachment; filename="printed-orders-${filters.tab}-${filters.period === "day" && filters.day ? filters.day : filters.period}-${day}.csv"`,
       "Cache-Control": "private, no-store",
     },
   });

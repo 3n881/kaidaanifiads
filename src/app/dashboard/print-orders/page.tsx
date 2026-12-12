@@ -6,7 +6,8 @@ import AdminShell from "@/components/admin/AdminShell";
 import PrintOrderActions from "@/components/admin/PrintOrderActions";
 import { PrintWhatsAppPanel, PrintWhatsAppStatus } from "@/components/admin/PrintMessageBits";
 import { countConfirmDue, printMessagesOn } from "@/lib/print-messages";
-import { getPrintOrdersView, PRINT_TABS, type PrintStatus, type PrintTab } from "@/lib/print-orders";
+import { getPrintOrdersView, parsePrintFilters, PRINT_TABS, type PrintPeriod, type PrintStatus, type PrintTab } from "@/lib/print-orders";
+import { CustomRange, PendingHint } from "@/components/admin/OrdersClientBits";
 
 export const metadata: Metadata = {
   title: "Admin — Printed books",
@@ -39,6 +40,18 @@ const STATUS: Record<PrintStatus, { label: string; className: string }> = {
   returned: { label: "Returned", className: "bg-gray-200 text-gray-600" },
 };
 
+const PERIOD_LABEL: Array<[PrintPeriod, string]> = [
+  ["today", "Today"],
+  ["yesterday", "Yesterday"],
+  ["week", "7 days"],
+  ["month", "30 days"],
+  ["all", "All"],
+  ["day", "Pick a day"],
+  ["custom", "Custom"],
+];
+
+const dayName = (date: string) => new Date(`${date}T12:00:00+05:30`).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", weekday: "short", day: "numeric", month: "short", year: "numeric" });
+
 const ist = (iso: string | null) =>
   iso ? new Date(iso).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) : "";
 
@@ -46,10 +59,10 @@ const ist = (iso: string | null) =>
 export default async function PrintOrdersPage({ searchParams }: PageProps<"/dashboard/print-orders">) {
   const sp = await searchParams;
   const one = (k: string) => (Array.isArray(sp[k]) ? sp[k]?.[0] : sp[k]) ?? "";
-  const tab = PRINT_TABS.find((t) => t === one("tab")) ?? "todo";
-  const q = one("q").trim().slice(0, 60);
+  const filters = parsePrintFilters(one);
+  const { tab, q, period } = filters;
   const msgOn = { confirm: printMessagesOn("confirm"), dispatch: printMessagesOn("dispatch") };
-  const [view, confirmDue] = await Promise.all([getPrintOrdersView({ tab, q }), msgOn.confirm ? countConfirmDue() : Promise.resolve(0)]);
+  const [view, confirmDue] = await Promise.all([getPrintOrdersView(filters), msgOn.confirm ? countConfirmDue() : Promise.resolve(0)]);
 
   if (!view.ready) {
     return (
@@ -61,16 +74,34 @@ export default async function PrintOrdersPage({ searchParams }: PageProps<"/dash
     );
   }
 
-  const href = (next: { tab?: string; q?: string }) => {
-    const params = new URLSearchParams();
+  // Links keep the other choices: a tab keeps the period, a period keeps the tab and search.
+  const params = (next: { tab?: string; q?: string; period?: PrintPeriod }) => {
+    const p = new URLSearchParams();
     const t = next.tab ?? tab;
-    if (t !== "todo") params.set("tab", t);
+    if (t !== "todo") p.set("tab", t);
     const query = next.q ?? q;
-    if (query) params.set("q", query);
-    const s = params.toString();
+    if (query) p.set("q", query);
+    const per = next.period ?? period;
+    if (per !== "all") p.set("period", per);
+    if (per === "day" && filters.day && !next.period) p.set("day", filters.day);
+    if (per === "custom" && !next.period) {
+      if (filters.from) p.set("from", filters.from);
+      if (filters.to) p.set("to", filters.to);
+    }
+    return p;
+  };
+  const href = (next: { tab?: string; q?: string; period?: PrintPeriod }) => {
+    const s = params(next).toString();
     return `/dashboard/print-orders${s ? `?${s}` : ""}`;
   };
-  const exportHref = `/dashboard/print-orders/export?tab=${tab}${q ? `&q=${encodeURIComponent(q)}` : ""}`;
+  const exportParams = params({});
+  exportParams.set("tab", tab);
+  const exportHref = `/dashboard/print-orders/export?${exportParams.toString()}`;
+  const periodName =
+    period === "day" ? (filters.day ? dayName(filters.day) : "Pick a day")
+    : period === "custom" ? ([filters.from, filters.to].filter(Boolean).map(dayName).join(" – ") || "Custom")
+    : PERIOD_LABEL.find(([p]) => p === period)![1];
+  const keep = Object.fromEntries(Object.entries({ tab: tab === "todo" ? "" : tab, q }).filter(([, v]) => v));
 
   return (
     <AdminShell
@@ -83,9 +114,45 @@ export default async function PrintOrdersPage({ searchParams }: PageProps<"/dash
         </a>
       }
     >
+      {/* Period (owner, 12 Dec): by the day the order was placed */}
+      <nav aria-label="Period" className="no-scrollbar -mx-1 mb-2 flex gap-1 overflow-x-auto rounded-xl bg-brand-50/70 p-1">
+        {PERIOD_LABEL.map(([value, label]) => (
+          <Link
+            key={value}
+            href={href({ period: value })}
+            scroll={false}
+            aria-current={period === value ? "page" : undefined}
+            className={`relative shrink-0 rounded-lg px-3 py-2 text-xs font-bold transition sm:px-3.5 sm:text-sm ${period === value ? "bg-white text-brand-900 shadow-sm" : "text-brand-500 hover:text-brand-800"}`}
+          >
+            {label}
+            <PendingHint />
+          </Link>
+        ))}
+      </nav>
+      {period === "day" && (
+        <Form action="/dashboard/print-orders" scroll={false} className="mb-3 flex flex-wrap items-end gap-2 rounded-xl border border-brand-100 bg-brand-50/50 p-3">
+          <input type="hidden" name="period" value="day" />
+          {Object.entries(keep).map(([k, v]) => <input key={k} type="hidden" name={k} value={v} />)}
+          <label className="flex min-w-[160px] flex-1 flex-col text-xs font-semibold text-brand-600">
+            Day
+            <input type="date" name="day" defaultValue={filters.day} className="mt-1 h-10 rounded-lg border border-brand-200 bg-white px-2 text-sm text-brand-900" />
+          </label>
+          <button type="submit" className="h-10 rounded-lg bg-brand-teal px-4 text-sm font-bold text-white">Show</button>
+        </Form>
+      )}
+      {period === "custom" && (
+        <div className="mb-3">
+          <CustomRange action="/dashboard/print-orders" key={`${filters.from}|${filters.to}`} from={filters.from} to={filters.to} hidden={keep} />
+        </div>
+      )}
+      <p className="mb-3 text-xs text-brand-500">
+        Orders placed: <b className="text-brand-700">{periodName}</b>
+        {(period === "day" && !filters.day) || (period === "custom" && !filters.from && !filters.to) ? " — pick the date(s) above (showing all until then)" : ""}
+      </p>
+
       <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
         <Stat label="To do (ship / confirm)" value={view.counts.todo} tone="text-amber-700" />
-        <Stat label="All orders" value={view.total} />
+        <Stat label={period === "all" ? "All orders" : "Orders in period"} value={view.total} />
         <Stat label="Money received" value={`₹${view.money.collected.toLocaleString("en-IN")}`} tone="text-green-700" hint="Paid online + delivered COD" />
         <Stat label="COD still to collect" value={`₹${view.money.codOpen.toLocaleString("en-IN")}`} tone="text-blue-700" />
       </div>
@@ -102,6 +169,10 @@ export default async function PrintOrdersPage({ searchParams }: PageProps<"/dash
 
       <Form action="/dashboard/print-orders" scroll={false} className="mb-4 flex gap-2">
         {tab !== "todo" && <input type="hidden" name="tab" value={tab} />}
+        {period !== "all" && <input type="hidden" name="period" value={period} />}
+        {period === "day" && filters.day && <input type="hidden" name="day" value={filters.day} />}
+        {period === "custom" && filters.from && <input type="hidden" name="from" value={filters.from} />}
+        {period === "custom" && filters.to && <input type="hidden" name="to" value={filters.to} />}
         <div className="relative flex-1">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-brand-400" aria-hidden="true" />
           <input name="q" defaultValue={q} placeholder="Search order no. P-…, phone, name, PIN code" className="h-11 w-full rounded-xl border border-brand-200 bg-white pl-9 pr-3 text-sm" />
