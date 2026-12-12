@@ -10,7 +10,10 @@ import {
   Download,
   Inbox,
   MessageCircleOff,
+  Package,
   Settings,
+  Truck,
+  Wallet,
   Sparkles,
   Users,
 } from "lucide-react";
@@ -20,6 +23,7 @@ import { KpiCard, OrderCard, Trend } from "@/components/admin/OrdersView";
 import type { AdminProduct } from "@/lib/admin";
 import { coverThumbSrc } from "@/lib/covers";
 import type { PeriodStats, SalesOverview } from "@/lib/sales";
+import type { PrintStats } from "@/lib/print-stats";
 
 const inr = (n: number) => `₹${n.toLocaleString("en-IN")}`;
 const pct = (n: number | null) => (n === null ? "—" : `${(n * 100).toFixed(1)}%`);
@@ -48,6 +52,9 @@ export default function SalesOverviewView({ sales, products, setupWaiting, sales
         <PeriodCard title="Last 7 days" note="vs the 7 days before" stats={sales.week} href="/dashboard/orders?period=week" tone="blue" />
         <PeriodCard title="All time" stats={sales.all} href="/dashboard/orders" tone="purple" />
       </div>
+
+      {/* 1b. Printed books (owner, 12 Dec): prepaid, COD orders, COD cash collected — kept apart */}
+      {sales.print.available && <PrintedRow sales={sales} />}
 
       {/* 2. Needs attention */}
       <Attention sales={sales} />
@@ -169,6 +176,7 @@ function Attention({ sales }: { sales: SalesOverview }) {
     { href: "/dashboard/orders?status=paid", icon: MessageCircleOff, value: sales.whatsappMissing.length, label: "WhatsApp not sent", hint: "Use Resend", tone: "red" },
     { href: "/dashboard/orders?period=today&status=failed", icon: CreditCard, value: sales.failedToday.length, label: "Failed today", hint: "People, have their number", tone: "purple" },
     { href: "/dashboard/messages", icon: Inbox, value: sales.newMessages, label: "New messages", hint: "Contact form", tone: "blue" },
+    { href: "/dashboard/print-orders?tab=cod_pending", icon: Package, value: sales.print.all.cod.waiting, label: "COD to confirm", hint: "Printed · call or message", tone: "amber" },
   ] as const;
   const waiting = tiles.reduce((sum, t) => sum + t.value, 0);
   const TONE = {
@@ -184,7 +192,7 @@ function Attention({ sales }: { sales: SalesOverview }) {
         <CheckCircle2 className="h-6 w-6 shrink-0" aria-hidden="true" />
         <div>
           <p className="font-extrabold">All good</p>
-          <p className="text-sm text-green-700">Every paid buyer has the PDF, no failed payments to follow up, no new messages.</p>
+          <p className="text-sm text-green-700">Every paid buyer has the PDF, no failed payments to follow up, no new messages, no COD orders waiting.</p>
         </div>
       </section>
     );
@@ -196,7 +204,7 @@ function Attention({ sales }: { sales: SalesOverview }) {
         <h2 className="text-base font-extrabold text-amber-800 sm:text-lg">Needs attention</h2>
         <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-bold text-amber-800">{waiting} waiting</span>
       </div>
-      <div className="mt-3 grid grid-cols-2 gap-2 sm:gap-3 lg:grid-cols-4">
+      <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3 sm:gap-3 lg:grid-cols-5">
         {tiles.map((t) => (
           <Link
             key={t.label}
@@ -215,20 +223,38 @@ function Attention({ sales }: { sales: SalesOverview }) {
   );
 }
 
-/** Daily ₹ for the last 14 days — one series, so no legend; tap/hover a bar for its numbers. */
+/**
+ * Money per day, last 14 days, as stacked bars: e-book PDF, printed prepaid, and
+ * printed COD orders placed (lighter: that cash only arrives on delivery).
+ * Tap/hover a bar for its numbers; "Show as table" has the exact values.
+ */
+const SERIES = [
+  { key: "revenue", label: "E-book (PDF)", color: "bg-brand-teal" },
+  { key: "prepaid", label: "Printed, prepaid", color: "bg-blue-500" },
+  { key: "cod", label: "Printed COD (not yet collected)", color: "bg-amber-300" },
+] as const;
+
+type Day = SalesOverview["daily"][number];
+
 function SalesChart({ daily }: { daily: SalesOverview["daily"] }) {
-  const max = Math.max(...daily.map((d) => d.revenue), 0);
-  const best = daily.reduce((b, d) => (d.revenue > b.revenue ? d : b), daily[0]);
-  const total = daily.reduce((sum, d) => sum + d.revenue, 0);
+  const dayTotal = (d: Day) => d.revenue + d.prepaid + d.cod;
+  const received = (d: Day) => d.revenue + d.prepaid + d.collected;
+  const max = Math.max(...daily.map(dayTotal), 0);
+  const best = daily.reduce((b, d) => (received(d) > received(b) ? d : b), daily[0]);
+  const totalPdf = daily.reduce((sum, d) => sum + d.revenue, 0);
+  const totalPrepaid = daily.reduce((sum, d) => sum + d.prepaid, 0);
+  const totalCod = daily.reduce((sum, d) => sum + d.cod, 0);
+  const totalReceived = daily.reduce((sum, d) => sum + received(d), 0);
   const totalPaid = daily.reduce((sum, d) => sum + d.paid, 0);
   const lastIndex = daily.length - 1;
+  const hasPrint = totalPrepaid + totalCod > 0;
 
   return (
     <section className="min-w-0 rounded-2xl border border-brand-100 bg-white p-4 shadow-[var(--shadow-card)] sm:p-6">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h2 className="text-lg font-extrabold text-brand-900 sm:text-xl">Sales, last 14 days</h2>
         <p className="text-xs text-brand-500">
-          <b className="text-brand-800">{inr(total)}</b> · {totalPaid} paid
+          <b className="text-brand-800">{inr(totalReceived)}</b> received · {totalPaid} PDF paid
         </p>
       </div>
       {max === 0 ? (
@@ -236,28 +262,56 @@ function SalesChart({ daily }: { daily: SalesOverview["daily"] }) {
       ) : (
         <>
           <p className="mt-1 text-xs text-brand-500">
-            Best day: <b className="text-brand-800">{dayLabel(best.date, { weekday: "short", day: "numeric", month: "short" })}</b> · {inr(best.revenue)} · {best.paid} paid
+            Best day: <b className="text-brand-800">{dayLabel(best.date, { weekday: "short", day: "numeric", month: "short" })}</b> · {inr(received(best))} received
           </p>
+          {hasPrint && (
+            <ul className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-brand-600" aria-label="Legend">
+              {SERIES.map((s) => (
+                <li key={s.key} className="flex items-center gap-1.5">
+                  <span className={`h-2.5 w-2.5 rounded-sm ${s.color}`} aria-hidden="true" /> {s.label}
+                </li>
+              ))}
+            </ul>
+          )}
           <div className="relative mt-5">
             {/* recessive grid line at the max */}
             <div className="pointer-events-none absolute inset-x-0 top-0 border-t border-dashed border-brand-100" aria-hidden="true" />
             <span className="pointer-events-none absolute -top-2 right-0 bg-white pl-1 text-[10px] text-brand-400" aria-hidden="true">
               {inr(max)}
             </span>
-            <ol className="flex h-40 items-end gap-[2px] border-b border-brand-200 sm:h-48" aria-label="Revenue per day">
+            <ol className="flex h-40 items-end gap-[2px] border-b border-brand-200 sm:h-48" aria-label="Money per day">
               {daily.map((d, i) => {
-                const h = max ? Math.max((d.revenue / max) * 100, d.revenue ? 3 : 0) : 0;
+                const total = dayTotal(d);
+                const h = max ? Math.max((total / max) * 100, total ? 3 : 0) : 0;
                 return (
                   <li key={d.date} className="group relative flex h-full min-w-0 flex-1 items-end justify-center" tabIndex={0}>
                     <span
-                      className={`block w-full max-w-7 rounded-t-[4px] transition-colors ${i === lastIndex ? "bg-brand-gold" : "bg-brand-teal/80 group-hover:bg-brand-teal group-focus:bg-brand-teal"}`}
+                      className={`flex w-full max-w-7 flex-col-reverse gap-px overflow-hidden rounded-t-[4px] opacity-85 transition-opacity group-hover:opacity-100 group-focus:opacity-100 ${i === lastIndex ? "outline outline-2 outline-offset-1 outline-brand-gold" : ""}`}
                       style={{ height: `${h}%` }}
-                    />
+                    >
+                      {SERIES.map((s) =>
+                        d[s.key] > 0 ? <span key={s.key} className={`block w-full shrink-0 ${s.color}`} style={{ height: `${(d[s.key] / total) * 100}%` }} /> : null,
+                      )}
+                    </span>
                     {/* tooltip (hover / tap) */}
                     <span className={`pointer-events-none absolute bottom-full z-20 mb-1 hidden whitespace-nowrap ${i < 3 ? "left-0" : i > lastIndex - 3 ? "right-0" : "left-1/2 -translate-x-1/2"} rounded-lg bg-brand-900 px-2.5 py-1.5 text-[11px] text-white shadow-lg group-hover:block group-focus:block`}>
                       <b>{dayLabel(d.date, { weekday: "short", day: "numeric", month: "short" })}</b>
                       <br />
-                      {inr(d.revenue)} · {d.paid} paid
+                      PDF {inr(d.revenue)} · {d.paid} paid
+                      {hasPrint && (
+                        <>
+                          <br />
+                          Printed prepaid {inr(d.prepaid)} · {d.prepaidCount}
+                          <br />
+                          COD placed {inr(d.cod)} · {d.codCount}
+                          {d.collected > 0 && (
+                            <>
+                              <br />
+                              COD collected {inr(d.collected)}
+                            </>
+                          )}
+                        </>
+                      )}
                     </span>
                   </li>
                 );
@@ -271,31 +325,137 @@ function SalesChart({ daily }: { daily: SalesOverview["daily"] }) {
               ))}
             </div>
           </div>
+          {hasPrint && (
+            <p className="mt-2 text-[11px] text-brand-500">
+              14 days: PDF <b className="text-brand-800">{inr(totalPdf)}</b> · printed prepaid <b className="text-brand-800">{inr(totalPrepaid)}</b> · COD placed{" "}
+              <b className="text-amber-700">{inr(totalCod)}</b> (paid on delivery)
+            </p>
+          )}
           {/* Same numbers as a table (screen readers, exact values) */}
           <details className="mt-3 text-xs text-brand-500">
             <summary className="cursor-pointer font-semibold text-brand-600">Show as table</summary>
-            <table className="mt-2 w-full text-left">
-              <thead>
-                <tr className="text-brand-400">
-                  <th className="py-1 font-semibold">Day</th>
-                  <th className="py-1 text-right font-semibold">Paid</th>
-                  <th className="py-1 text-right font-semibold">₹</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-brand-50">
-                {[...daily].reverse().map((d) => (
-                  <tr key={d.date}>
-                    <td className="py-1">{dayLabel(d.date, { weekday: "short", day: "numeric", month: "short" })}</td>
-                    <td className="py-1 text-right tabular-nums">{d.paid}</td>
-                    <td className="py-1 text-right tabular-nums text-brand-800">{inr(d.revenue)}</td>
+            <div className="overflow-x-auto">
+              <table className="mt-2 w-full min-w-[440px] text-left">
+                <thead>
+                  <tr className="text-brand-400">
+                    <th className="py-1 font-semibold">Day</th>
+                    <th className="py-1 text-right font-semibold">PDF paid</th>
+                    <th className="py-1 text-right font-semibold">PDF ₹</th>
+                    <th className="py-1 text-right font-semibold">Prepaid ₹</th>
+                    <th className="py-1 text-right font-semibold">COD placed ₹</th>
+                    <th className="py-1 text-right font-semibold">COD collected ₹</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody className="divide-y divide-brand-50">
+                  {[...daily].reverse().map((d) => (
+                    <tr key={d.date}>
+                      <td className="py-1">{dayLabel(d.date, { weekday: "short", day: "numeric", month: "short" })}</td>
+                      <td className="py-1 text-right tabular-nums">{d.paid}</td>
+                      <td className="py-1 text-right tabular-nums text-brand-800">{inr(d.revenue)}</td>
+                      <td className="py-1 text-right tabular-nums text-brand-800">{inr(d.prepaid)}</td>
+                      <td className="py-1 text-right tabular-nums text-amber-700">{inr(d.cod)}</td>
+                      <td className="py-1 text-right tabular-nums text-green-700">{inr(d.collected)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </details>
         </>
       )}
     </section>
+  );
+}
+
+/** Printed books, three periods, then "total received" = PDF + printed prepaid + COD collected. */
+function PrintedRow({ sales }: { sales: SalesOverview }) {
+  const periods = [
+    { title: "Today", pdf: sales.today, p: sales.print.today },
+    { title: "Last 7 days", pdf: sales.week, p: sales.print.week },
+    { title: "All time", pdf: sales.all, p: sales.print.all },
+  ];
+  return (
+    <section className="mt-5 sm:mt-6" aria-labelledby="printed-heading">
+      <div className="mb-2 flex items-center justify-between gap-2">
+        <h2 id="printed-heading" className="flex items-center gap-2 text-lg font-extrabold text-brand-900 sm:text-xl">
+          <Package className="h-5 w-5 text-blue-600" aria-hidden="true" /> Printed books
+        </h2>
+        <Link href="/dashboard/print-orders?tab=all" className="inline-flex items-center gap-1 text-sm font-bold text-brand-teal">
+          Orders <ArrowRight className="h-4 w-4" aria-hidden="true" />
+        </Link>
+      </div>
+      <div className="grid gap-3 sm:gap-4 md:grid-cols-3">
+        {periods.map(({ title, p }) => (
+          <PrintCard key={title} title={title} p={p} />
+        ))}
+      </div>
+
+      {/* Total money in: e-book + printed prepaid + COD cash collected */}
+      <div className="mt-3 rounded-2xl border border-green-200 bg-green-50/70 p-4 shadow-[var(--shadow-card)] sm:p-5">
+        <h3 className="flex flex-wrap items-center gap-x-2 text-sm font-extrabold text-green-900">
+          <Wallet className="h-4 w-4" aria-hidden="true" /> Total received
+          <span className="text-xs font-semibold text-green-700">PDF + printed prepaid + COD collected</span>
+        </h3>
+        <div className="mt-3 grid gap-3 md:grid-cols-3">
+          {periods.map(({ title, pdf, p }) => (
+            <div key={title} className="min-w-0 rounded-xl bg-white/80 p-3 ring-1 ring-green-100">
+              <p className="text-[11px] font-bold uppercase tracking-wide text-green-700">{title}</p>
+              <p className="mt-0.5 text-2xl font-extrabold tabular-nums text-green-900">{inr(pdf.revenue + p.received)}</p>
+              <p className="mt-0.5 text-[11px] text-brand-600">
+                PDF {inr(pdf.revenue)} · prepaid {inr(p.prepaid.amount)} · COD {inr(p.cod.collected)}
+              </p>
+              {p.cod.open > 0 && <p className="mt-0.5 text-[11px] font-semibold text-amber-700">+ {inr(p.cod.open)} COD still to collect</p>}
+            </div>
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function PrintCard({ title, p }: { title: string; p: PrintStats }) {
+  const stages = [
+    { label: "waiting", value: p.cod.waiting, cls: "text-amber-700" },
+    { label: "confirmed", value: p.cod.confirmed, cls: "text-blue-700" },
+    { label: "shipped", value: p.cod.shipped, cls: "text-purple-700" },
+    { label: "delivered", value: p.cod.delivered, cls: "text-green-700" },
+  ];
+  return (
+    <Link href="/dashboard/print-orders?tab=all" className="block rounded-2xl border border-blue-100 bg-white p-4 shadow-[var(--shadow-card)] transition hover:-translate-y-0.5 sm:p-5">
+      <p className="text-[11px] font-bold uppercase tracking-wider text-brand-500">{title}</p>
+      <div className="mt-2 grid grid-cols-2 gap-3">
+        <div className="min-w-0 rounded-xl bg-blue-50 p-3">
+          <p className="flex items-center gap-1 text-[11px] font-bold text-blue-800">
+            <CreditCard className="h-3.5 w-3.5" aria-hidden="true" /> Prepaid
+          </p>
+          <p className="mt-1 text-xl font-extrabold tabular-nums text-blue-900">{inr(p.prepaid.amount)}</p>
+          <p className="text-[11px] text-blue-800">
+            {p.prepaid.count} paid
+            {p.online.unpaid > 0 && <span className="text-brand-500"> · {p.online.unpaid} not paid</span>}
+          </p>
+        </div>
+        <div className="min-w-0 rounded-xl bg-amber-50 p-3">
+          <p className="flex items-center gap-1 text-[11px] font-bold text-amber-800">
+            <Truck className="h-3.5 w-3.5" aria-hidden="true" /> COD orders
+          </p>
+          <p className="mt-1 text-xl font-extrabold tabular-nums text-amber-900">{p.cod.count}</p>
+          <p className="text-[11px] text-amber-800">{inr(p.cod.amount)} on delivery</p>
+        </div>
+      </div>
+      <p className="mt-3 grid grid-cols-4 gap-1 text-center text-[10px] text-brand-500">
+        {stages.map((s) => (
+          <span key={s.label}>
+            <b className={`block text-sm tabular-nums ${s.value ? s.cls : "text-brand-300"}`}>{s.value}</b>
+            {s.label}
+          </span>
+        ))}
+      </p>
+      <p className="mt-2 flex items-center justify-between border-t border-brand-50 pt-2 text-[11px] text-brand-600">
+        <span>COD cash collected</span>
+        <b className="text-sm tabular-nums text-green-700">{inr(p.cod.collected)}</b>
+      </p>
+      {p.cancelled > 0 && <p className="mt-1 text-[10px] text-brand-400">{p.cancelled} cancelled / returned, not counted</p>}
+    </Link>
   );
 }
 

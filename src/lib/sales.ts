@@ -3,6 +3,7 @@ import { unstable_cache } from "next/cache";
 import { getSupabaseAdmin } from "./supabase/server";
 import { fetchAll } from "./supabase/fetch-all";
 import { requireAdmin } from "./auth";
+import { printDaily, printStats, readPrintRows, type PrintStats } from "./print-stats";
 
 /**
  * Dashboard numbers are kept for 30 s on the server (per app container), so
@@ -72,8 +73,11 @@ export interface SalesOverview {
   /** Interested buyers (leads) still subscribed, and new ones in 7 days. */
   interested: { active: number; newWeek: number };
   topBooksWeek: Array<{ productId: number | null; paid: number; revenue: number }>;
-  /** Last 14 IST days, oldest first: paid orders and net ₹ by the day they were paid. */
-  daily: Array<{ date: string; paid: number; revenue: number }>;
+  /** Last 14 IST days, oldest first: paid orders and net ₹ by the day they were paid,
+   *  plus printed books (prepaid ₹ by pay day, COD ₹ by order day, COD cash by delivery day). */
+  daily: Array<{ date: string; paid: number; revenue: number; prepaid: number; prepaidCount: number; cod: number; codCount: number; collected: number }>;
+  /** Printed books (print_orders), same three periods as the e-book cards. */
+  print: { today: PrintStats; week: PrintStats; all: PrintStats; available: boolean };
   latestPaid: OrderRow[];
   readAt: string;
 }
@@ -125,7 +129,7 @@ export async function getSalesOverview(): Promise<SalesOverview> {
   return cachedSalesOverview();
 }
 
-const cachedSalesOverview = unstable_cache(() => computeSalesOverview(getSupabaseAdmin()), ["admin-sales-overview-v2"], {
+const cachedSalesOverview = unstable_cache(() => computeSalesOverview(getSupabaseAdmin()), ["admin-sales-overview-v3"], {
   revalidate: ADMIN_CACHE_SECONDS,
   tags: [ADMIN_DATA_TAG],
 });
@@ -133,7 +137,7 @@ const cachedSalesOverview = unstable_cache(() => computeSalesOverview(getSupabas
 /** The calculation itself (no auth check — callers must be admin-guarded). */
 export async function computeSalesOverview(admin: ReturnType<typeof getSupabaseAdmin>): Promise<SalesOverview> {
   // Every order since go-live (paged: Supabase returns ≤ 1,000 rows per request).
-  const [ordersRes, messagesRes, leadsRes] = await Promise.all([
+  const [ordersRes, messagesRes, leadsRes, printRes] = await Promise.all([
     fetchAll<OrderRow>(() =>
       admin
         .from("orders")
@@ -148,8 +152,12 @@ export async function computeSalesOverview(admin: ReturnType<typeof getSupabaseA
     fetchAll<{ created_at: string }>(() =>
       admin.from("leads").select("created_at").is("opted_out_at", null).order("created_at", { ascending: true }).order("id", { ascending: true }),
     ),
+    readPrintRows(admin, SALES_START),
   ]);
   if (ordersRes.error) throw new Error(ordersRes.error.message);
+  // Printed orders are optional (migration 018): if they can't be read, e-book numbers still show.
+  if (printRes.error) console.error("[overview] print_orders", printRes.error.message);
+  const printRows = printRes.error ? [] : printRes.data;
   // Newest first (latest paid orders, cards).
   const rows = [...ordersRes.data].reverse();
 
@@ -175,7 +183,9 @@ export async function computeSalesOverview(admin: ReturnType<typeof getSupabaseA
   }
 
   // Last 14 days by the IST day the order was paid.
-  const daily = Array.from({ length: 14 }, (_, i) => ({ date: istDate(todayStart - (13 - i) * DAY_MS), paid: 0, revenue: 0 }));
+  const dates = Array.from({ length: 14 }, (_, i) => istDate(todayStart - (13 - i) * DAY_MS));
+  const printed = printDaily(printRows, dates, istDate);
+  const daily = dates.map((date, i) => ({ date, paid: 0, revenue: 0, ...printed[i] }));
   const dayIndex = new Map(daily.map((d, i) => [d.date, i]));
   for (const r of paid) {
     const i = dayIndex.get(istDate(Date.parse(r.paid_at ?? r.created_at)));
@@ -199,6 +209,12 @@ export async function computeSalesOverview(admin: ReturnType<typeof getSupabaseA
     interested: {
       active: (leadsRes.data ?? []).length,
       newWeek: ((leadsRes.data ?? []) as Array<{ created_at: string }>).filter((l) => Date.parse(l.created_at) >= weekStart).length,
+    },
+    print: {
+      today: printStats(printRows, todayStart, Infinity),
+      week: printStats(printRows, weekStart, Infinity),
+      all: printStats(printRows, 0, Infinity),
+      available: !printRes.error,
     },
     topBooksWeek: [...byBook.values()].sort((a, b) => b.paid - a.paid).slice(0, 5),
     daily,

@@ -6,6 +6,7 @@ import { requireAdmin } from "./auth";
 import { failureLabel } from "./payment-failure";
 import { isMissingSchema } from "./visit-events";
 import { ADMIN_DATA_TAG, SALES_START, parseOrderFilters, periodRange } from "./sales";
+import { printBooks, printStats, readPrintRows, type PrintStats } from "./print-stats";
 
 // ---------------------------------------------------------------------------
 // Dashboard → Analytics: everything we can learn from data we already keep
@@ -56,6 +57,8 @@ export type DropKind = "failed" | "cancelled" | "pending";
 
 export interface Analytics {
   readAt: string;
+  /** Printed books in the period (owner, 12 Dec): totals, and per book. available=false: table missing. */
+  print: { available: boolean; stats: PrintStats; books: Array<PrintStats & { productId: number }> };
   period: { start: string | null; end: string; previousDays: number | null };
   money: {
     revenue: number;
@@ -192,7 +195,7 @@ export async function getAnalytics(filters: ReturnType<typeof parseOrderFilters>
 const cachedAnalytics = unstable_cache(
   (period: string, from: string, to: string) =>
     computeAnalytics(parseOrderFilters({ period, from, to })),
-  ["admin-analytics-v2"],
+  ["admin-analytics-v3"],
   { revalidate: 30, tags: [ADMIN_DATA_TAG] },
 );
 
@@ -229,7 +232,9 @@ async function computeAnalytics(filters: ReturnType<typeof parseOrderFilters>): 
   const floor = ms(SALES_START);
   const start = Math.max(range.start ?? floor, floor);
   const end = range.end ?? now;
-  const traffic = await readTraffic(admin, all, start, end);
+  const [traffic, printRes] = await Promise.all([readTraffic(admin, all, start, end), readPrintRows(admin, SALES_START)]);
+  if (printRes.error) console.error("[analytics] print_orders", printRes.error.message);
+  const printRows = printRes.error ? [] : printRes.data;
   const inRange = (iso: string, a: number, b: number) => ms(iso) >= a && ms(iso) < b;
   const rows = all.filter((o) => inRange(o.created_at, start, end));
   const prevStart = range.prevStart !== null ? Math.max(range.prevStart, floor) : null;
@@ -437,6 +442,7 @@ async function computeAnalytics(filters: ReturnType<typeof parseOrderFilters>): 
 
   return {
     readAt: new Date(now).toISOString(),
+    print: { available: !printRes.error, stats: printStats(printRows, start, end), books: printBooks(printRows, start, end) },
     period: { start: new Date(start).toISOString(), end: new Date(end).toISOString(), previousDays: prev ? Math.round((end - start) / DAY_MS) : null },
     money,
     daily,

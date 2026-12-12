@@ -14,6 +14,7 @@ import {
   LayoutGrid,
   Megaphone,
   MessageCircle,
+  Package,
   RotateCcw,
   ShoppingBasket,
   Target,
@@ -60,7 +61,7 @@ const COMPARED: Partial<Record<OrderPeriod, string>> = {
   custom: "vs the same length before",
 };
 
-export const ANALYTICS_SECTIONS = ["summary", "funnel", "ads", "lost", "books", "customers", "timing", "whatsapp"] as const;
+export const ANALYTICS_SECTIONS = ["summary", "funnel", "ads", "lost", "books", "printed", "customers", "timing", "whatsapp"] as const;
 export type AnalyticsSection = (typeof ANALYTICS_SECTIONS)[number];
 
 const SECTIONS: Record<AnalyticsSection, { label: string; title: string; icon: React.ElementType; question: string }> = {
@@ -69,6 +70,7 @@ const SECTIONS: Record<AnalyticsSection, { label: string; title: string; icon: R
   ads: { label: "Ads", title: "Ads & campaigns", icon: Megaphone, question: "Which ads and campaigns bring visits and sales, and do they earn more than they cost?" },
   lost: { label: "Lost sales", title: "Lost sales & payments", icon: RotateCcw, question: "Who tried to buy but didn't pay, why payments failed, and who came back later?" },
   books: { label: "Books", title: "Books", icon: BookOpen, question: "Which books earn the most, and which ones people try to buy but don't finish?" },
+  printed: { label: "Printed", title: "Printed books", icon: Package, question: "How many printed books are prepaid and how many are Cash on Delivery — and how much COD cash has actually come in?" },
   customers: { label: "Buyers", title: "Customers", icon: Users, question: "Who buys — new or returning — and who is likely to buy a second book?" },
   timing: { label: "Timing", title: "When people buy", icon: Clock, question: "At what hours and on which days do people buy? Good times to run ads." },
   whatsapp: { label: "WhatsApp", title: "WhatsApp", icon: MessageCircle, question: "Are book PDFs and payment reminders reaching buyers on WhatsApp?" },
@@ -111,7 +113,7 @@ export default function AnalyticsView({ data, products, period, from, to, view }
   return (
     <AdminShell active="analytics" title="Analytics" description="What sells, where sales are lost, and what brings buyers back. Pick a section below." action={<RefreshButton />}>
       {/* Section menu: 4 + 4 on phones (icon above the label), one row on wide screens */}
-      <nav aria-label="Analytics sections" className="grid grid-cols-4 gap-1.5 rounded-2xl bg-white p-1.5 ring-1 ring-brand-100 lg:grid-cols-8">
+      <nav aria-label="Analytics sections" className="grid grid-cols-3 gap-1.5 rounded-2xl bg-white p-1.5 ring-1 ring-brand-100 sm:grid-cols-5 lg:grid-cols-9">
         {ANALYTICS_SECTIONS.map((key) => {
           const s = SECTIONS[key];
           const active = key === view;
@@ -172,6 +174,7 @@ export default function AnalyticsView({ data, products, period, from, to, view }
         {view === "ads" && <AdsSection data={data} />}
         {view === "lost" && <LostSection data={data} />}
         {view === "books" && <BooksSection data={data} title={title} byId={byId} />}
+        {view === "printed" && <PrintedSection data={data} title={title} />}
         {view === "customers" && <CustomersSection data={data} title={title} />}
         {view === "timing" && <TimingSection data={data} />}
         {view === "whatsapp" && <WhatsAppSection data={data} />}
@@ -546,6 +549,87 @@ function BooksSection({ data, title, byId }: { data: Analytics; title: (id: numb
           />
         </Card>
       </div>
+    </>
+  );
+}
+
+function PrintedSection({ data, title }: { data: Analytics; title: (id: number) => string }) {
+  if (!data.print.available) return <Empty text="Printed orders can't be read right now." />;
+  const s = data.print.stats;
+  if (s.prepaid.count + s.online.started + s.cod.count + s.cancelled === 0) return <Empty text="No printed-book orders in this period." />;
+  const onlineRate = s.online.started ? s.prepaid.count / s.online.started : null;
+  return (
+    <>
+      <Card
+        title="Money from printed books"
+        icon={IndianRupee}
+        about="Prepaid money is already received. COD money only comes in when the courier delivers the book — so it is counted as received only for orders marked Delivered on the Printed page."
+      >
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3">
+          <Stat label="Prepaid" value={inr(s.prepaid.amount)} sub={`${s.prepaid.count} paid online`} tone="blue" />
+          <Stat label="COD orders" value={String(s.cod.count)} sub={`${inr(s.cod.amount)} on delivery`} tone="amber" />
+          <Stat label="COD collected" value={inr(s.cod.collected)} sub={`${s.cod.collectedCount} delivered`} tone="green" />
+          <Stat label="Received" value={inr(s.received)} sub="prepaid + COD collected" tone="green" />
+        </div>
+      </Card>
+
+      <div className="grid gap-5 sm:gap-6 lg:grid-cols-2">
+        <Card title="Prepaid vs COD" icon={ShoppingBasket} about="Orders placed in this period, by how the buyer chose to pay (cancelled and returned left out).">
+          <BarList
+            items={[
+              { label: "Prepaid (online)", value: s.prepaid.count, right: `${s.prepaid.count} · ${inr(s.prepaid.amount)}` },
+              { label: "Cash on Delivery", value: s.cod.count, right: `${s.cod.count} · ${inr(s.cod.amount)}` },
+            ]}
+          />
+          {s.online.started > 0 && (
+            <p className="mt-3 text-xs text-brand-500">
+              Online: {s.prepaid.count} paid of {s.online.started} started · <b className="text-brand-700">{pct(onlineRate)}</b> finished paying
+            </p>
+          )}
+        </Card>
+        <Card title="Where COD orders are" icon={Package} about="COD orders placed in this period, by their step on the Printed page. Only Delivered ones have brought cash in.">
+          <BarList
+            items={[
+              { label: "Waiting to confirm", value: s.cod.waiting, right: String(s.cod.waiting) },
+              { label: "Confirmed", value: s.cod.confirmed, right: String(s.cod.confirmed) },
+              { label: "Shipped", value: s.cod.shipped, right: String(s.cod.shipped) },
+              { label: "Delivered (cash in)", value: s.cod.delivered, right: String(s.cod.delivered) },
+            ]}
+          />
+          {s.cancelled > 0 && <p className="mt-3 text-xs text-brand-500">{s.cancelled} cancelled or returned (not counted above).</p>}
+        </Card>
+      </div>
+
+      <Card title="Printed books by book" icon={BookOpen} note="most orders first">
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[520px] text-left text-sm">
+            <thead>
+              <tr className="text-[11px] uppercase tracking-wide text-brand-400">
+                <th className="py-1.5 font-semibold">Book</th>
+                <th className="py-1.5 text-right font-semibold">Prepaid</th>
+                <th className="py-1.5 text-right font-semibold">COD orders</th>
+                <th className="py-1.5 text-right font-semibold">Delivered</th>
+                <th className="py-1.5 text-right font-semibold">Received</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-brand-50">
+              {data.print.books.map((b) => (
+                <tr key={b.productId}>
+                  <td className="font-deva max-w-[260px] py-2 pr-2 font-semibold leading-snug text-brand-900">{title(b.productId)}</td>
+                  <td className="py-2 text-right tabular-nums text-blue-800">
+                    {b.prepaid.count} <span className="block text-[11px] text-brand-500">{inr(b.prepaid.amount)}</span>
+                  </td>
+                  <td className="py-2 text-right tabular-nums text-amber-800">
+                    {b.cod.count} <span className="block text-[11px] text-brand-500">{inr(b.cod.amount)}</span>
+                  </td>
+                  <td className="py-2 text-right tabular-nums text-green-700">{b.cod.delivered}</td>
+                  <td className="py-2 text-right font-extrabold tabular-nums text-brand-900">{inr(b.received)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </Card>
     </>
   );
 }
