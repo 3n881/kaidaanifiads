@@ -59,10 +59,24 @@ export interface PeriodStats {
   paidChange: number | null;
 }
 
+/** Overview period picker (owner, 12 Dec: one period at a time instead of three of everything). */
+export const OVERVIEW_PERIODS = ["today", "yesterday", "week", "month", "all"] as const;
+export type OverviewPeriod = (typeof OVERVIEW_PERIODS)[number];
+
+export interface OverviewPeriodData {
+  /** E-book (PDF) orders, with % change vs the period before. */
+  pdf: PeriodStats;
+  /** Printed books placed in the period (COD cash by delivery day). */
+  print: PrintStats;
+  /** Best-selling e-books in the period. */
+  topBooks: Array<{ productId: number | null; paid: number; revenue: number }>;
+}
+
 export interface SalesOverview {
-  today: PeriodStats;
-  week: PeriodStats;
-  all: PeriodStats;
+  periods: Record<OverviewPeriod, OverviewPeriodData>;
+  printAvailable: boolean;
+  /** COD orders (all time) still waiting to be confirmed with the buyer. */
+  codToConfirm: number;
   /** Paid > 15 min ago, never downloaded — follow up on WhatsApp. */
   paidNotDownloaded: OrderRow[];
   /** Paid > 5 min ago, no WhatsApp message sent. */
@@ -72,12 +86,9 @@ export interface SalesOverview {
   newMessages: number;
   /** Interested buyers (leads) still subscribed, and new ones in 7 days. */
   interested: { active: number; newWeek: number };
-  topBooksWeek: Array<{ productId: number | null; paid: number; revenue: number }>;
   /** Last 14 IST days, oldest first: paid orders and net ₹ by the day they were paid,
    *  plus printed books (prepaid ₹ by pay day, COD ₹ by order day, COD cash by delivery day). */
   daily: Array<{ date: string; paid: number; revenue: number; prepaid: number; prepaidCount: number; cod: number; codCount: number; collected: number }>;
-  /** Printed books (print_orders), same three periods as the e-book cards. */
-  print: { today: PrintStats; week: PrintStats; all: PrintStats; available: boolean };
   latestPaid: OrderRow[];
   readAt: string;
 }
@@ -129,7 +140,7 @@ export async function getSalesOverview(): Promise<SalesOverview> {
   return cachedSalesOverview();
 }
 
-const cachedSalesOverview = unstable_cache(() => computeSalesOverview(getSupabaseAdmin()), ["admin-sales-overview-v3"], {
+const cachedSalesOverview = unstable_cache(() => computeSalesOverview(getSupabaseAdmin()), ["admin-sales-overview-v4"], {
   revalidate: ADMIN_CACHE_SECONDS,
   tags: [ADMIN_DATA_TAG],
 });
@@ -173,14 +184,33 @@ export async function computeSalesOverview(admin: ReturnType<typeof getSupabaseA
   const paid = rows.filter((r) => r.status === "paid");
   const paidAgo = (r: SalesOrder, ms: number) => Date.parse(r.paid_at ?? r.created_at) < now - ms;
 
-  const weekPaid = since(weekStart).filter((r) => r.status === "paid");
-  const byBook = new Map<number | null, { productId: number | null; paid: number; revenue: number }>();
-  for (const r of weekPaid) {
-    const entry = byBook.get(r.product_id) ?? { productId: r.product_id, paid: 0, revenue: 0 };
-    entry.paid += 1;
-    entry.revenue += Number(r.amount || 0) - Number(r.refunded_amount || 0);
-    byBook.set(r.product_id, entry);
-  }
+  const topBooks = (list: OrderRow[]) => {
+    const byBook = new Map<number | null, { productId: number | null; paid: number; revenue: number }>();
+    for (const r of list) {
+      if (r.status !== "paid") continue;
+      const entry = byBook.get(r.product_id) ?? { productId: r.product_id, paid: 0, revenue: 0 };
+      entry.paid += 1;
+      entry.revenue += Number(r.amount || 0) - Number(r.refunded_amount || 0);
+      byBook.set(r.product_id, entry);
+    }
+    return [...byBook.values()].sort((a, b) => b.paid - a.paid).slice(0, 5);
+  };
+  // [from, to) of each period, and of the period before it (for the % change).
+  const monthStart = now - 30 * DAY_MS;
+  const ranges: Record<OverviewPeriod, { from: number; to: number; before: [number, number] | null }> = {
+    today: { from: todayStart, to: Infinity, before: [todayStart - DAY_MS, now - DAY_MS] },
+    yesterday: { from: todayStart - DAY_MS, to: todayStart, before: [todayStart - 2 * DAY_MS, todayStart - DAY_MS] },
+    week: { from: weekStart, to: Infinity, before: [now - 14 * DAY_MS, weekStart] },
+    month: { from: monthStart, to: Infinity, before: [now - 60 * DAY_MS, monthStart] },
+    all: { from: 0, to: Infinity, before: null },
+  };
+  const periods = Object.fromEntries(
+    OVERVIEW_PERIODS.map((key) => {
+      const r = ranges[key];
+      const list = between(r.from, r.to);
+      return [key, { pdf: stats(list, r.before ? between(...r.before) : undefined), print: printStats(printRows, r.from, r.to), topBooks: topBooks(list) }];
+    }),
+  ) as Record<OverviewPeriod, OverviewPeriodData>;
 
   // Last 14 days by the IST day the order was paid.
   const dates = Array.from({ length: 14 }, (_, i) => istDate(todayStart - (13 - i) * DAY_MS));
@@ -199,9 +229,9 @@ export async function computeSalesOverview(admin: ReturnType<typeof getSupabaseA
     paid.some((p) => p.buyer_contact && p.buyer_contact === f.buyer_contact && p.product_id === f.product_id && p.created_at >= f.created_at);
 
   return {
-    today: stats(since(todayStart), between(todayStart - DAY_MS, now - DAY_MS)),
-    week: stats(since(weekStart), between(now - 14 * DAY_MS, weekStart)),
-    all: stats(rows),
+    periods,
+    printAvailable: !printRes.error,
+    codToConfirm: printRows.filter((r) => r.payment_mode === "cod" && r.status === "cod_pending").length,
     paidNotDownloaded: paid.filter((r) => !r.download_count && paidAgo(r, 15 * 60 * 1000)).slice(0, 20),
     whatsappMissing: paid.filter((r) => !r.whatsapp_sends && paidAgo(r, 5 * 60 * 1000)).slice(0, 20),
     failedToday: onePerPerson(since(todayStart).filter((r) => r.status === "failed" && !paidLater(r))).slice(0, 20),
@@ -210,13 +240,6 @@ export async function computeSalesOverview(admin: ReturnType<typeof getSupabaseA
       active: (leadsRes.data ?? []).length,
       newWeek: ((leadsRes.data ?? []) as Array<{ created_at: string }>).filter((l) => Date.parse(l.created_at) >= weekStart).length,
     },
-    print: {
-      today: printStats(printRows, todayStart, Infinity),
-      week: printStats(printRows, weekStart, Infinity),
-      all: printStats(printRows, 0, Infinity),
-      available: !printRes.error,
-    },
-    topBooksWeek: [...byBook.values()].sort((a, b) => b.paid - a.paid).slice(0, 5),
     daily,
     latestPaid: paid.slice(0, 5),
     readAt: new Date(now).toISOString(),
