@@ -4,6 +4,8 @@ import Link from "@/components/admin/AdminLink";
 import { Banknote, Copy, FileDown, MapPin, MessageCircle, Phone, Search, Smartphone } from "lucide-react";
 import AdminShell from "@/components/admin/AdminShell";
 import PrintOrderActions from "@/components/admin/PrintOrderActions";
+import { PrintWhatsAppPanel, PrintWhatsAppStatus } from "@/components/admin/PrintMessageBits";
+import { countConfirmDue, printMessagesOn } from "@/lib/print-messages";
 import { getPrintOrdersView, PRINT_TABS, type PrintStatus, type PrintTab } from "@/lib/print-orders";
 
 export const metadata: Metadata = {
@@ -46,7 +48,8 @@ export default async function PrintOrdersPage({ searchParams }: PageProps<"/dash
   const one = (k: string) => (Array.isArray(sp[k]) ? sp[k]?.[0] : sp[k]) ?? "";
   const tab = PRINT_TABS.find((t) => t === one("tab")) ?? "todo";
   const q = one("q").trim().slice(0, 60);
-  const view = await getPrintOrdersView({ tab, q });
+  const msgOn = { confirm: printMessagesOn("confirm"), dispatch: printMessagesOn("dispatch") };
+  const [view, confirmDue] = await Promise.all([getPrintOrdersView({ tab, q }), msgOn.confirm ? countConfirmDue() : Promise.resolve(0)]);
 
   if (!view.ready) {
     return (
@@ -86,6 +89,8 @@ export default async function PrintOrdersPage({ searchParams }: PageProps<"/dash
         <Stat label="Money received" value={`₹${view.money.collected.toLocaleString("en-IN")}`} tone="text-green-700" hint="Paid online + delivered COD" />
         <Stat label="COD still to collect" value={`₹${view.money.codOpen.toLocaleString("en-IN")}`} tone="text-blue-700" />
       </div>
+
+      <PrintWhatsAppPanel on={msgOn} due={confirmDue} />
 
       <div className="mb-3 flex gap-1 overflow-x-auto rounded-xl bg-brand-50 p-1">
         {PRINT_TABS.map((t) => (
@@ -145,6 +150,7 @@ export default async function PrintOrdersPage({ searchParams }: PageProps<"/dash
                 {(o.courier || o.tracking_no) && (
                   <p className="text-xs text-brand-600">🚚 {o.courier ?? "Courier"}{o.tracking_no ? ` · ${o.tracking_no}` : ""}{o.shipped_at ? ` · shipped ${ist(o.shipped_at)}` : ""}</p>
                 )}
+                <PrintWhatsAppStatus id={o.id} status={o.status} confirmAt={o.confirm_msg_at ?? null} dispatchAt={o.dispatch_msg_at ?? null} on={msgOn} />
                 <PrintOrderActions id={o.id} status={o.status} courier={o.courier} tracking={o.tracking_no} />
               </article>
             );

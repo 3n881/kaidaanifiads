@@ -8,12 +8,14 @@ import { requireAdmin } from "./auth";
 // effort — it never blocks or fails a send.
 // ---------------------------------------------------------------------------
 
-export type WhatsAppKind = "pdf" | "reminder" | "reminder_admin" | "offer";
+// print_confirm / print_dispatch = printed-book buyer messages (migration 022, src/lib/print-messages.ts).
+export type WhatsAppKind = "pdf" | "reminder" | "reminder_admin" | "offer" | "print_confirm" | "print_dispatch";
 
 export interface WhatsAppLogRow {
   id: string;
   created_at: string;
   order_id: string | null;
+  print_order_id?: string | null;
   lead_id: string | null;
   phone: string;
   name: string | null;
@@ -27,6 +29,7 @@ export interface WhatsAppLogRow {
 
 export async function logWhatsApp(entry: {
   orderId?: string | null;
+  printOrderId?: string | null;
   leadId?: string | null;
   phone: string;
   name?: string | null;
@@ -42,6 +45,7 @@ export async function logWhatsApp(entry: {
       .from("whatsapp_log")
       .insert({
         order_id: entry.orderId ?? null,
+        ...(entry.printOrderId ? { print_order_id: entry.printOrderId } : {}),
         lead_id: entry.leadId ?? null,
         phone: entry.phone.replace(/\D/g, "").slice(-10),
         name: entry.name && entry.name !== "Guest" ? entry.name.slice(0, 80) : null,
@@ -59,7 +63,7 @@ export async function logWhatsApp(entry: {
   }
 }
 
-export const LOG_KINDS = ["all", "pdf", "reminder", "reminder_admin", "offer"] as const;
+export const LOG_KINDS = ["all", "pdf", "reminder", "reminder_admin", "offer", "print_confirm", "print_dispatch"] as const;
 export type LogKindFilter = (typeof LOG_KINDS)[number];
 const DAY_MS = 24 * 3600_000;
 

@@ -49,7 +49,7 @@ export default async function OrderDetailPage({ params }: PageProps<"/dashboard/
   }
   else timeline.push({ at: null, text: "Not paid — Razorpay was closed or the payment is still pending", tone: "warning" });
   // WhatsApp messages from the record (since 18 Oct); older orders show the summary line instead.
-  const KIND_TEXT = { pdf: "Book PDF sent on WhatsApp", reminder: "Payment reminder sent on WhatsApp", reminder_admin: "Payment reminder sent on WhatsApp", offer: "Offer sent on WhatsApp" } as const;
+  const KIND_TEXT = { pdf: "Book PDF sent on WhatsApp", reminder: "Payment reminder sent on WhatsApp", reminder_admin: "Payment reminder sent on WhatsApp", offer: "Offer sent on WhatsApp", print_confirm: "Printed order confirmation sent on WhatsApp", print_dispatch: "Printed dispatch update sent on WhatsApp" } as const;
   for (const m of messages) {
     const who = m.sent_by === "auto" ? (m.kind === "reminder" && m.step ? ` (automatic #${m.step})` : " (automatic)") : ` (by ${m.sent_by})`;
     timeline.push({ at: m.created_at, text: m.ok ? `${KIND_TEXT[m.kind]}${who}` : `WhatsApp refused: ${KIND_TEXT[m.kind].toLowerCase()}${who}`, tone: m.ok ? (m.kind === "pdf" ? "success" : "warning") : "danger", label: m.kind === "pdf" ? "WhatsApp" : "Reminder" });

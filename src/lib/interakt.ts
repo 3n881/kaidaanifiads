@@ -125,6 +125,12 @@ const REMINDER_LANGUAGES: Record<Locale, string> = {
 
 export const isReminderConfigured = Boolean(API_KEY && REMINDER_NAME);
 
+/** Any approved template by name (printed-book buyer messages, src/lib/print-messages.ts). */
+export function sendTemplateMessage(phone: string, name: string, languageCode: string, bodyValues: string[]): Promise<boolean> {
+  if (!API_KEY || !name) return Promise.resolve(false);
+  return sendTemplate(phone, { name, languageCode, bodyValues });
+}
+
 export async function sendPaymentReminder(opts: {
   phone: string;
   name: string;

@@ -1,4 +1,4 @@
-import { NextResponse, type NextRequest } from "next/server";
+import { after, NextResponse, type NextRequest } from "next/server";
 import { DatabaseUnavailableError } from "@/lib/supabase/server";
 import { hasServiceRole } from "@/lib/supabase/config";
 import { createOrderAccessToken, createRazorpayOrder, isRazorpayConfigured, razorpayKeyId } from "@/lib/razorpay";
@@ -8,6 +8,7 @@ import { checkAddress } from "@/lib/print-address";
 import { printOnlineAllowed, printTotal, type PrintPayment } from "@/lib/print-copy";
 import { createPrintOrder, markPrintOrderPaid, setPrintRazorpayOrder } from "@/lib/print-orders";
 import { cleanId, cleanVisitSource } from "@/lib/visit-events";
+import { sendPrintMessage } from "@/lib/print-messages";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -74,7 +75,11 @@ export async function POST(req: NextRequest) {
       visit: visit && visitId ? { visit_id: visitId, ...cleanVisitSource(visit) } : null,
     });
 
-    if (payment === "cod") return NextResponse.json({ orderNo: order.orderNo, payment, amount });
+    if (payment === "cod") {
+      // WhatsApp "order received, delivery in 5–7 days" right away (owner, 12 Dec).
+      after(() => sendPrintMessage(order.id, "confirm").then(() => undefined));
+      return NextResponse.json({ orderNo: order.orderNo, payment, amount });
+    }
 
     if (!isRazorpayConfigured) {
       // Local development without Razorpay keys only: pretend it was paid.

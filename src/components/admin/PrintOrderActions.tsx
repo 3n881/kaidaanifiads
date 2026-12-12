@@ -20,6 +20,7 @@ export default function PrintOrderActions({ id, status, courier, tracking }: { i
     start(async () => {
       const result = await updatePrintOrderAction(id, change);
       if (!result.ok) return setMessage(result.message ?? "Saving failed");
+      if (result.message) setMessage(result.message);
       setShipping(false);
       router.refresh();
     });

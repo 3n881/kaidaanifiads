@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Form from "next/form";
 import Link from "@/components/admin/AdminLink";
-import { BellRing, CheckCircle2, FileDown, Megaphone, MessageCircle, Search, UserRound, XCircle } from "lucide-react";
+import { BellRing, CheckCircle2, FileDown, Megaphone, MessageCircle, Package, Search, Truck, UserRound, XCircle } from "lucide-react";
 import AdminShell from "@/components/admin/AdminShell";
 import { getAdminProducts } from "@/lib/admin";
 import { ResendAllRefused, ResendRefusedButton } from "@/components/admin/RefusedResend";
@@ -19,6 +19,8 @@ const KIND: Record<WhatsAppKind, { label: string; icon: React.ElementType; class
   reminder: { label: "Auto reminder", icon: BellRing, className: "bg-amber-100 text-amber-800" },
   reminder_admin: { label: "Reminder by admin", icon: UserRound, className: "bg-blue-100 text-blue-800" },
   offer: { label: "Offer", icon: Megaphone, className: "bg-purple-100 text-purple-800" },
+  print_confirm: { label: "Printed: order confirmed", icon: Package, className: "bg-sky-100 text-sky-800" },
+  print_dispatch: { label: "Printed: dispatched", icon: Truck, className: "bg-teal-100 text-teal-800" },
 };
 const KIND_TABS: Array<[LogKindFilter, string]> = [
   ["all", "All"],
@@ -26,6 +28,8 @@ const KIND_TABS: Array<[LogKindFilter, string]> = [
   ["reminder", "Auto reminders"],
   ["reminder_admin", "By admin"],
   ["offer", "Offers"],
+  ["print_confirm", "Printed: confirmed"],
+  ["print_dispatch", "Printed: dispatched"],
 ];
 const PERIODS = [
   ["today", "Today"],

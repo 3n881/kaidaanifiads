@@ -6,6 +6,7 @@ import { fetchOrderPayments, isRazorpayConfigured } from "./razorpay";
 import { requireAdmin } from "./auth";
 import type { PrintAddress } from "./print-address";
 import type { PrintPayment } from "./print-copy";
+import { sendPrintMessage } from "./print-messages";
 
 // ---------------------------------------------------------------------------
 // Printed-book orders (migration 018, client 26 Nov). Separate from e-book
@@ -37,6 +38,9 @@ export interface PrintOrder extends PrintAddress {
   courier: string | null;
   tracking_no: string | null;
   admin_note: string | null;
+  /** Buyer WhatsApp messages (migration 022). */
+  confirm_msg_at?: string | null;
+  dispatch_msg_at?: string | null;
   utm_campaign: string | null;
   from_ad: boolean;
 }
@@ -125,6 +129,9 @@ export async function markPrintOrderPaid(opts: {
     if (updateError) throw new DatabaseUnavailableError("mark print order paid", updateError);
     console.error("[print] paid", order.order_no);
   }
+  // WhatsApp "order received" — once per order (confirm_msg_at), whichever of
+  // confirm page / webhook / 10-min check gets here first. Never fails the payment.
+  if (["pending_payment", "failed", "paid"].includes(order.status)) await sendPrintMessage(order.id, "confirm");
   return { id: order.id, orderNo: order.order_no };
 }
 
@@ -220,7 +227,7 @@ export async function getPrintOrdersView(filters: { tab: PrintTab; q: string }) 
 
 /** Admin: move an order along (with courier / tracking when shipping). */
 export async function updatePrintOrder(id: string, change: { status?: PrintStatus; courier?: string; tracking?: string; note?: string }) {
-  await requireAdmin();
+  const admin = await requireAdmin();
   const now = new Date().toISOString();
   const patch: Record<string, unknown> = { updated_at: now };
   if (change.status) {
@@ -233,4 +240,7 @@ export async function updatePrintOrder(id: string, change: { status?: PrintStatu
   if (change.note !== undefined) patch.admin_note = change.note.trim().slice(0, 500) || null;
   const { error } = await getSupabaseAdmin().from("print_orders").update(patch).eq("id", id);
   if (error) throw new Error(error.message);
+  // WhatsApp "your book was dispatched" + courier / tracking (owner, 12 Dec), once per order.
+  if (change.status === "shipped") return { whatsapp: await sendPrintMessage(id, "dispatch", { by: admin.email ?? "admin" }) };
+  return { whatsapp: null };
 }

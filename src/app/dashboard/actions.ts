@@ -641,13 +641,38 @@ export async function updatePrintOrderAction(
 ): Promise<{ ok: boolean; message?: string }> {
   const { updatePrintOrder, PRINT_STATUSES } = await import("@/lib/print-orders");
   if (change.status && !(PRINT_STATUSES as readonly string[]).includes(change.status)) return { ok: false, message: "Unknown status" };
+  let whatsapp: string | null = null;
   try {
-    await updatePrintOrder(id, change);
+    whatsapp = (await updatePrintOrder(id, change)).whatsapp;
   } catch (error) {
     return { ok: false, message: error instanceof Error ? error.message : "Saving failed" };
   }
   revalidatePath("/dashboard/print-orders");
+  if (whatsapp === "failed") return { ok: true, message: "Saved, but the WhatsApp dispatch message was not sent — use Send again." };
   return { ok: true };
+}
+
+/** Printed order: send a buyer WhatsApp message again (confirmation or dispatch). */
+export async function resendPrintMessageAction(id: string, kind: "confirm" | "dispatch"): Promise<{ ok: boolean; message?: string }> {
+  const user = await requireAdmin();
+  const { sendPrintMessage } = await import("@/lib/print-messages");
+  if (kind !== "confirm" && kind !== "dispatch") return { ok: false, message: "Unknown message" };
+  const result = await sendPrintMessage(id, kind, { again: true, by: user.email ?? "admin" });
+  revalidatePath("/dashboard/print-orders");
+  if (result === "off") return { ok: false, message: "WhatsApp templates are not switched on yet." };
+  return result === "sent" ? { ok: true, message: "Sent on WhatsApp ✓" } : { ok: false, message: "Interakt did not accept the message." };
+}
+
+/** Printed orders: send the confirmation to every existing order that hasn't had it (runs in the background). */
+export async function sendPrintConfirmToAllAction(): Promise<{ ok: boolean; message?: string }> {
+  const user = await requireAdmin();
+  const { countConfirmDue, printMessagesOn, sendConfirmToAllDue } = await import("@/lib/print-messages");
+  if (!printMessagesOn("confirm")) return { ok: false, message: "WhatsApp templates are not switched on yet." };
+  const due = await countConfirmDue();
+  if (!due) return { ok: true, message: "Every order already has the confirmation." };
+  const { after } = await import("next/server");
+  after(() => sendConfirmToAllDue(user.email ?? "admin").then(() => undefined));
+  return { ok: true, message: `Sending to ${due} orders — about ${Math.ceil((due * 0.6) / 60)} min. Refresh to see the number go down.` };
 }
 
 /** Consultation bookings: schedule (date + time), done, cancelled / refunded, notes. */
