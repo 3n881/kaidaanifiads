@@ -11,18 +11,19 @@ import { logWhatsApp } from "./whatsapp-log";
 //   dispatch ({{1}} name, {{2}} book, {{3}} order no, {{4}} courier, {{5}} tracking,
 //            {{6}} payment line) — sent when the team presses "Save shipped".
 // Each goes once per order (confirm_msg_at / dispatch_msg_at); an admin can send
-// again from Dashboard → Printed. Template names come from the server settings
-// INTERAKT_PRINT_CONFIRM_TEMPLATE / INTERAKT_PRINT_DISPATCH_TEMPLATE: empty = off,
-// so nothing is sent until the templates are approved in Interakt.
+// again from Dashboard → Printed. Template names: see TEMPLATE below.
 // Language: INTERAKT_PRINT_TEMPLATE_LANGUAGE (default mr); a Hindi copy can be
 // added later with INTERAKT_PRINT_TEMPLATE_LANGUAGE_HI=hi (same template names).
 // ---------------------------------------------------------------------------
 
 export type PrintMessageKind = "confirm" | "dispatch";
 
+// Approved in Interakt on 13 Dec (Utility, Marathi), so they are the defaults.
+// Setting INTERAKT_PRINT_CONFIRM_TEMPLATE / _DISPATCH_TEMPLATE in /opt/kaf/app.env
+// overrides a name; setting it EMPTY switches that message off.
 const TEMPLATE: Record<PrintMessageKind, string> = {
-  confirm: (process.env.INTERAKT_PRINT_CONFIRM_TEMPLATE ?? "").trim(),
-  dispatch: (process.env.INTERAKT_PRINT_DISPATCH_TEMPLATE ?? "").trim(),
+  confirm: (process.env.INTERAKT_PRINT_CONFIRM_TEMPLATE ?? "print_order_confirm").trim(),
+  dispatch: (process.env.INTERAKT_PRINT_DISPATCH_TEMPLATE ?? "print_order_dispatched").trim(),
 };
 const LANGUAGE_MR = process.env.INTERAKT_PRINT_TEMPLATE_LANGUAGE || "mr";
 const LANGUAGE_HI = process.env.INTERAKT_PRINT_TEMPLATE_LANGUAGE_HI || "";
