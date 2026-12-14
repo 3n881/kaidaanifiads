@@ -2,6 +2,7 @@ import "server-only";
 import { getSupabaseAdmin } from "./supabase/server";
 import { sendTemplateMessage } from "./interakt";
 import { logWhatsApp } from "./whatsapp-log";
+import { ONLINE_PRINT_BOOK_IDS, printOnlineAllowed } from "./print-copy";
 
 // ---------------------------------------------------------------------------
 // WhatsApp messages to printed-book buyers (owner, 12 Dec 2026; migration 022).
@@ -25,6 +26,20 @@ const TEMPLATE: Record<PrintMessageKind, string> = {
   confirm: (process.env.INTERAKT_PRINT_CONFIRM_TEMPLATE ?? "print_order_confirm").trim(),
   dispatch: (process.env.INTERAKT_PRINT_DISPATCH_TEMPLATE ?? "print_order_dispatched").trim(),
 };
+// Owner, 14 Dec: the full confirmation ("delivery in 5–7 days") only for the books
+// whose printed copy can be paid online (ONLINE_PRINT_BOOK_IDS: #16 RTI, #32
+// Grampanchayat). Every other printed book (COD only) gets "order received — our
+// team will contact you to confirm it" instead: template print_order_received
+// ({{1}} name, {{2}} book, {{3}} order no, {{4}} payment). Off (empty) until it is
+// approved in Interakt; then set INTERAKT_PRINT_RECEIVED_TEMPLATE or make it the default.
+const RECEIVED_TEMPLATE = (process.env.INTERAKT_PRINT_RECEIVED_TEMPLATE ?? "").trim();
+
+/** The "order confirmation" template for this book ("" = nothing is sent for it). */
+export function confirmTemplateFor(productId: number | null): string {
+  return productId !== null && printOnlineAllowed(productId) ? TEMPLATE.confirm : RECEIVED_TEMPLATE;
+}
+export const confirmTemplateOn = (productId: number | null) => Boolean(confirmTemplateFor(productId));
+
 const LANGUAGE_MR = process.env.INTERAKT_PRINT_TEMPLATE_LANGUAGE || "mr";
 const LANGUAGE_HI = process.env.INTERAKT_PRINT_TEMPLATE_LANGUAGE_HI || "";
 
@@ -74,8 +89,9 @@ function texts(hindi: boolean, r: Row) {
   };
 }
 
-export function printMessageValues(kind: PrintMessageKind, r: Row, hindi = false): string[] {
+export function printMessageValues(kind: PrintMessageKind, r: Row, hindi = false, received = false): string[] {
   const t = texts(hindi, r);
+  if (kind === "confirm" && received) return [clean(r.name, 60), clean(r.product_title), r.order_no, t.payment];
   const address = [r.house, r.area, r.city, r.district].filter(Boolean).join(", ") + (r.pincode ? ` – ${r.pincode}` : "");
   if (kind === "confirm") return [clean(r.name, 60), clean(r.product_title), r.order_no, t.payment, clean(address, 160)];
   return [clean(r.name, 60), clean(r.product_title), r.order_no, clean(r.courier ?? "", 60), clean(r.tracking_no ?? "", 80), t.payLine];
@@ -86,10 +102,17 @@ export function printMessageValues(kind: PrintMessageKind, r: Row, hindi = false
  * (otherwise each message goes once per order). Never throws.
  */
 export async function sendPrintMessage(orderId: string, kind: PrintMessageKind, opts: { again?: boolean; by?: string } = {}): Promise<"sent" | "failed" | "skipped" | "off"> {
-  if (!printMessagesOn(kind)) return "off";
+  if (!printMessagesOn(kind) && !(kind === "confirm" && RECEIVED_TEMPLATE)) return "off";
   const admin = getSupabaseAdmin();
   const column = COLUMN[kind];
   try {
+    // Which template: the confirmation depends on the book (see confirmTemplateFor).
+    let template = TEMPLATE[kind];
+    if (kind === "confirm") {
+      const { data: peek } = await admin.from("print_orders").select("product_id").eq("id", orderId).maybeSingle();
+      template = confirmTemplateFor((peek as { product_id: number | null } | null)?.product_id ?? null);
+    }
+    if (!template) return "off";
     // Claim the order first, so two calls (webhook + confirm page) never send twice.
     let claim = admin.from("print_orders").update({ [column]: new Date().toISOString() }).eq("id", orderId);
     if (!opts.again) claim = claim.is(column, null);
@@ -103,10 +126,11 @@ export async function sendPrintMessage(orderId: string, kind: PrintMessageKind, 
     if (!data) return "skipped";
     const row = data as Row;
     const hindi = row.locale === "hi" && Boolean(LANGUAGE_HI);
-    const ok = await sendTemplateMessage(row.phone, TEMPLATE[kind], hindi ? LANGUAGE_HI : LANGUAGE_MR, printMessageValues(kind, row, hindi));
+    const received = kind === "confirm" && template !== TEMPLATE.confirm;
+    const ok = await sendTemplateMessage(row.phone, template, hindi ? LANGUAGE_HI : LANGUAGE_MR, printMessageValues(kind, row, hindi, received));
     // Not sent → free the order again so Send again / the bulk send can retry it.
     if (!ok) await admin.from("print_orders").update({ [column]: null }).eq("id", orderId);
-    await logWhatsApp({ printOrderId: row.id, phone: row.phone, name: row.name, productId: row.product_id, kind: LOG_KIND[kind], template: TEMPLATE[kind], ok, by: opts.by });
+    await logWhatsApp({ printOrderId: row.id, phone: row.phone, name: row.name, productId: row.product_id, kind: LOG_KIND[kind], template, ok, by: opts.by });
     return ok ? "sent" : "failed";
   } catch (error) {
     console.error("[print-msg] send failed", kind, error instanceof Error ? error.message : error);
@@ -118,8 +142,12 @@ export async function sendPrintMessage(orderId: string, kind: PrintMessageKind, 
 // Online paid, or COD placed / confirmed with the buyer — and no confirmation yet.
 const CONFIRM_DUE = "and(payment_mode.eq.online,status.eq.paid),and(payment_mode.eq.cod,status.in.(cod_pending,confirmed))";
 
+/** Only books that have a confirmation template switched on. */
+const dueQuery = <Q extends { in: (column: string, values: readonly number[]) => Q }>(q: Q): Q =>
+  RECEIVED_TEMPLATE ? q : q.in("product_id", ONLINE_PRINT_BOOK_IDS);
+
 export async function countConfirmDue(): Promise<number> {
-  const { count, error } = await getSupabaseAdmin().from("print_orders").select("id", { count: "exact", head: true }).is("confirm_msg_at", null).or(CONFIRM_DUE);
+  const { count, error } = await dueQuery(getSupabaseAdmin().from("print_orders").select("id", { count: "exact", head: true }).is("confirm_msg_at", null).or(CONFIRM_DUE));
   if (error) return 0;
   return count ?? 0;
 }
@@ -134,11 +162,7 @@ export async function sendConfirmToAllDue(by: string): Promise<{ sent: number; f
   let failed = 0;
   const tried = new Set<string>();
   for (let round = 0; round < 20; round++) {
-    const { data, error } = await getSupabaseAdmin()
-      .from("print_orders")
-      .select("id")
-      .is("confirm_msg_at", null)
-      .or(CONFIRM_DUE)
+    const { data, error } = await dueQuery(getSupabaseAdmin().from("print_orders").select("id").is("confirm_msg_at", null).or(CONFIRM_DUE))
       .order("created_at", { ascending: true })
       .limit(100);
     if (error) break;
@@ -149,7 +173,6 @@ export async function sendConfirmToAllDue(by: string): Promise<{ sent: number; f
       const result = await sendPrintMessage(id, "confirm", { by });
       if (result === "sent") sent++;
       else if (result === "failed") failed++;
-      else if (result === "off") return { sent, failed };
       await new Promise((resolve) => setTimeout(resolve, 400));
     }
   }

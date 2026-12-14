@@ -5,7 +5,7 @@ import { Banknote, Copy, FileDown, MapPin, MessageCircle, Phone, Search, Smartph
 import AdminShell from "@/components/admin/AdminShell";
 import PrintOrderActions from "@/components/admin/PrintOrderActions";
 import { PrintWhatsAppPanel, PrintWhatsAppStatus } from "@/components/admin/PrintMessageBits";
-import { countConfirmDue, printMessagesOn } from "@/lib/print-messages";
+import { confirmTemplateOn, countConfirmDue, printMessagesOn } from "@/lib/print-messages";
 import { getPrintOrdersView, parsePrintFilters, PRINT_TABS, type PrintPeriod, type PrintStatus, type PrintTab } from "@/lib/print-orders";
 import { CustomRange, PendingHint } from "@/components/admin/OrdersClientBits";
 
@@ -221,7 +221,7 @@ export default async function PrintOrdersPage({ searchParams }: PageProps<"/dash
                 {(o.courier || o.tracking_no) && (
                   <p className="text-xs text-brand-600">🚚 {o.courier ?? "Courier"}{o.tracking_no ? ` · ${o.tracking_no}` : ""}{o.shipped_at ? ` · shipped ${ist(o.shipped_at)}` : ""}</p>
                 )}
-                <PrintWhatsAppStatus id={o.id} status={o.status} confirmAt={o.confirm_msg_at ?? null} dispatchAt={o.dispatch_msg_at ?? null} on={msgOn} />
+                <PrintWhatsAppStatus id={o.id} status={o.status} confirmAt={o.confirm_msg_at ?? null} dispatchAt={o.dispatch_msg_at ?? null} on={{ confirm: confirmTemplateOn(o.product_id), dispatch: msgOn.dispatch }} />
                 <PrintOrderActions id={o.id} status={o.status} courier={o.courier} tracking={o.tracking_no} />
               </article>
             );
