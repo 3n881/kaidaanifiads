@@ -5,7 +5,7 @@ import { CheckCircle2, Package, ShieldCheck, Truck } from "lucide-react";
 import type { Product } from "@/data/catalog";
 import { editionLocaleFor, localizeProduct } from "@/lib/catalog";
 import { previewPdfUrl } from "@/lib/previews";
-import { COD_FEE, PRINTED_PAGE_COPY, PRINT_COPY, PRINT_PRICE, printTotal } from "@/lib/print-copy";
+import { PRINTED_PAGE_COPY, PRINT_COPY, PRINT_PRICE } from "@/lib/print-copy";
 import { trackVisit } from "@/lib/visit-tracking";
 import ProductGallery from "./ProductGallery";
 import StickyBuyBar from "./StickyBuyBar";
@@ -16,7 +16,8 @@ import { useLanguage } from "./LanguageProvider";
 /**
  * Printed-only page (owner, 19 Dec) for the books whose printed copy can be paid
  * online (#16 RTI, #32 Grampanchayat). Same photos and description as the book
- * page, but only the printed copy: ₹399 online / ₹449 COD, and Order goes to the
+ * page, but only the printed copy: ₹399 (online, free delivery; COD available — its
+ * total shows only at checkout), and Order goes to the
  * existing printed checkout. Reached by direct link (ads, WhatsApp) only.
  */
 export default function PrintedLanding({ product: source }: { product: Product }) {
@@ -55,7 +56,7 @@ export default function PrintedLanding({ product: source }: { product: Product }
           <h1 className="mt-3 text-2xl font-black leading-snug text-brand-teal sm:text-3xl">{product.title}</h1>
           {product.shortDescription && <p className="mt-2 text-sm leading-relaxed text-brand-700 sm:text-base">{product.shortDescription}</p>}
 
-          {/* Price: online ₹399 (free delivery) or COD ₹449 */}
+          {/* Price: ₹399 (online = free delivery); COD available, its total shows at checkout (owner, 19 Dec) */}
           <section className="mt-5 rounded-2xl border-2 border-green-600 bg-green-50 p-4 sm:p-5" aria-label={c.priceTitle}>
             <p className="text-xs font-bold text-green-800">{c.priceTitle}</p>
             <p className="mt-1 flex items-baseline gap-2">
@@ -64,7 +65,7 @@ export default function PrintedLanding({ product: source }: { product: Product }
             </p>
             <ul className="mt-3 space-y-1.5 text-[13px] font-semibold text-brand-800">
               <li className="flex gap-2"><CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-green-600" aria-hidden="true" /> {c.onlineLine(PRINT_PRICE)}</li>
-              <li className="flex gap-2"><Truck className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" aria-hidden="true" /> {c.codLine(printTotal("cod"), COD_FEE)}</li>
+              <li className="flex gap-2"><Truck className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" aria-hidden="true" /> {c.codLine}</li>
             </ul>
             <div className="mt-4 hidden lg:block">{orderButton()}</div>
             <p className="mt-2 flex items-center gap-1 text-[11px] text-brand-500">
