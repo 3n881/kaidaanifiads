@@ -337,3 +337,72 @@ export const PRINT_COPY: Record<Locale, {
     payFailed: "Payment failed. Try again (another UPI app / card), or choose Cash on Delivery.",
   },
 };
+
+// Printed-only landing page /printed/<slug> (owner, 19 Dec): for the books in
+// ONLINE_PRINT_BOOK_IDS, a page that sells only the printed copy (direct link
+// for ads / WhatsApp; not linked from menus, not indexed).
+export const PRINTED_PAGE_COPY: Record<Locale, {
+  badge: string;
+  priceTitle: string;
+  onlineLine: (price: number) => string;
+  codLine: (total: number, fee: number) => string;
+  order: (price: number) => string;
+  chips: [string, string, string];
+  stepsTitle: string;
+  steps: [string, string, string];
+  aboutTitle: string;
+  faqTitle: string;
+  faq: Array<[string, string]>;
+}> = {
+  mr: {
+    badge: "📦 छापील पुस्तक · घरपोच डिलिव्हरी",
+    priceTitle: "छापील पुस्तकाची किंमत",
+    onlineLine: (p) => `ऑनलाइन पेमेंट (UPI / GPay / PhonePe / Card): ₹${p} · डिलिव्हरी मोफत`,
+    codLine: (t, f) => `कॅश ऑन डिलिव्हरी: ₹${t} (₹${f} डिलिव्हरी शुल्क) · पुस्तक हातात आल्यावर पैसे द्या`,
+    order: (p) => `छापील पुस्तक ऑर्डर करा · ₹${p}`,
+    chips: ["🚚 5–7 दिवसांत घरपोच", "💳 ऑनलाइन किंवा COD", "📖 छापील प्रत"],
+    stepsTitle: "ऑर्डर कशी करायची?",
+    steps: ["पत्ता भरा", "ऑनलाइन पेमेंट किंवा COD निवडा", "पुस्तक घरपोच मिळवा"],
+    aboutTitle: "पुस्तकाबद्दल",
+    faqTitle: "नेहमीचे प्रश्न",
+    faq: [
+      ["पुस्तक किती दिवसांत मिळेल?", "ऑर्डरनंतर साधारण 5 ते 7 दिवसांत पोस्ट / कुरिअरने तुमच्या पत्त्यावर पोहोचते. पाठवल्यावर WhatsApp वर कळवतो."],
+      ["कॅश ऑन डिलिव्हरी आहे का?", "हो. पुस्तक हातात आल्यावर कुरिअरवाल्याला रोख पैसे द्या (₹50 डिलिव्हरी शुल्क). ऑनलाइन पेमेंट केल्यास डिलिव्हरी मोफत."],
+      ["सोबत PDF मिळेल का?", "नाही, ही छापील प्रत आहे. PDF (ई-बुक) हवे असल्यास वेबसाइटवर वेगळे घेता येते."],
+    ],
+  },
+  hi: {
+    badge: "📦 छपी किताब · घर तक डिलीवरी",
+    priceTitle: "छपी किताब की कीमत",
+    onlineLine: (p) => `ऑनलाइन भुगतान (UPI / GPay / PhonePe / Card): ₹${p} · डिलीवरी मुफ्त`,
+    codLine: (t, f) => `कैश ऑन डिलीवरी: ₹${t} (₹${f} डिलीवरी शुल्क) · किताब हाथ में आने पर भुगतान करें`,
+    order: (p) => `छपी किताब ऑर्डर करें · ₹${p}`,
+    chips: ["🚚 5–7 दिनों में घर तक", "💳 ऑनलाइन या COD", "📖 छपी प्रति"],
+    stepsTitle: "ऑर्डर कैसे करें?",
+    steps: ["पता भरें", "ऑनलाइन भुगतान या COD चुनें", "किताब घर पर पाएं"],
+    aboutTitle: "किताब के बारे में",
+    faqTitle: "अक्सर पूछे जाने वाले प्रश्न",
+    faq: [
+      ["किताब कितने दिनों में मिलेगी?", "ऑर्डर के बाद लगभग 5 से 7 दिनों में पोस्ट / कूरियर से आपके पते पर पहुंचती है। भेजने पर WhatsApp पर बताते हैं।"],
+      ["क्या कैश ऑन डिलीवरी है?", "हाँ। किताब हाथ में आने पर कूरियर वाले को नकद दें (₹50 डिलीवरी शुल्क)। ऑनलाइन भुगतान पर डिलीवरी मुफ्त।"],
+      ["क्या साथ में PDF मिलेगी?", "नहीं, यह छपी प्रति है। PDF (ई-बुक) वेबसाइट पर अलग से ली जा सकती है।"],
+    ],
+  },
+  en: {
+    badge: "📦 Printed book · home delivery",
+    priceTitle: "Printed book price",
+    onlineLine: (p) => `Pay online (UPI / GPay / PhonePe / Card): ₹${p} · free delivery`,
+    codLine: (t, f) => `Cash on Delivery: ₹${t} (₹${f} delivery charge) · pay when the book arrives`,
+    order: (p) => `Order the printed book · ₹${p}`,
+    chips: ["🚚 Home delivery in 5–7 days", "💳 Online or COD", "📖 Printed copy"],
+    stepsTitle: "How to order",
+    steps: ["Enter your address", "Pay online or choose COD", "Get the book at home"],
+    aboutTitle: "About the book",
+    faqTitle: "Common questions",
+    faq: [
+      ["When will the book arrive?", "Usually 5 to 7 days after ordering, by post / courier. We tell you on WhatsApp when it ships."],
+      ["Is Cash on Delivery available?", "Yes. Pay the courier in cash when the book arrives (₹50 delivery charge). Paying online makes delivery free."],
+      ["Do I also get the PDF?", "No, this is the printed copy. The PDF (e-book) can be bought separately on the website."],
+    ],
+  },
+};
