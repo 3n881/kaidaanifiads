@@ -9,6 +9,7 @@ import { printOnlineAllowed, printTotal, type PrintPayment } from "@/lib/print-c
 import { createPrintOrder, markPrintOrderPaid, setPrintRazorpayOrder } from "@/lib/print-orders";
 import { cleanId, cleanVisitSource } from "@/lib/visit-events";
 import { sendPrintMessage } from "@/lib/print-messages";
+import { collectMetaSignals, sendMetaPrintPurchase } from "@/lib/meta-capi";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -24,6 +25,12 @@ function limited(ip: string): boolean {
   if (hits.size > 5000) hits.clear();
   hits.set(ip, recent);
   return recent.length > LIMIT;
+}
+
+/** Meta's _fbp / _fbc cookie, only when it has Meta's format. */
+function cookieValue(req: NextRequest, name: string): string | null {
+  const value = req.cookies.get(name)?.value ?? "";
+  return /^fb\.\d\.\d+\.[\w.-]{1,400}$/.test(value) ? value : null;
 }
 
 const BUSY = "ऑर्डर सध्या घेता आली नाही. कृपया थोड्या वेळाने पुन्हा प्रयत्न करा.";
@@ -73,12 +80,23 @@ export async function POST(req: NextRequest) {
       amount,
       address,
       visit: visit && visitId ? { visit_id: visitId, ...cleanVisitSource(visit) } : null,
+      // Meta Conversions API (src/lib/meta-capi.ts): matched to the ad, cleared after sending.
+      meta: collectMetaSignals
+        ? {
+            meta_fbp: cookieValue(req, "_fbp"),
+            meta_fbc: cookieValue(req, "_fbc"),
+            client_ip: (req.headers.get("cf-connecting-ip") ?? req.headers.get("x-forwarded-for")?.split(",")[0] ?? "").trim().slice(0, 64) || null,
+            client_user_agent: req.headers.get("user-agent")?.slice(0, 400) || null,
+          }
+        : null,
     });
 
     if (payment === "cod") {
       // WhatsApp "order received, delivery in 5–7 days" right away (owner, 12 Dec).
       after(() => sendPrintMessage(order.id, "confirm").then(() => undefined));
-      return NextResponse.json({ orderNo: order.orderNo, payment, amount });
+      // Meta Purchase (₹449) when a COD order is placed (owner, 22 Dec); same id as the browser event.
+      after(() => sendMetaPrintPurchase(order.id));
+      return NextResponse.json({ orderNo: order.orderNo, orderId: order.id, payment, amount });
     }
 
     if (!isRazorpayConfigured) {

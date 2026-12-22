@@ -172,3 +172,111 @@ async function postPurchase(order: PaidOrder): Promise<boolean> {
     return false;
   }
 }
+
+// ---------------------------------------------------------------------------
+// Printed-book orders (owner, 22 Dec; migration 023): one server-side Purchase
+// per order — COD when it is placed (₹449), online when it is paid (₹399).
+// Same event_id as the browser Purchase in PrintCheckout (the print order id).
+// ---------------------------------------------------------------------------
+
+type PrintRowForMeta = {
+  id: string;
+  status: string;
+  payment_mode: "online" | "cod";
+  amount: number;
+  created_at: string;
+  paid_at: string | null;
+  product_id: number | null;
+  product_title: string;
+  name: string;
+  phone: string;
+  city: string;
+  pincode: string;
+  state: string;
+  meta_fbp: string | null;
+  meta_fbc: string | null;
+  client_ip: string | null;
+  client_user_agent: string | null;
+  products?: { slug: string } | null;
+};
+
+/** Meta's normalising: lowercase, letters/digits only, then SHA-256. */
+const hashPlain = (value: string) => {
+  const v = value.trim().toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+  return v ? sha256(v) : null;
+};
+
+export async function sendMetaPrintPurchase(printOrderId: string): Promise<void> {
+  if (!isMetaCapiConfigured) return;
+  const admin = getSupabaseAdmin();
+  try {
+    const claim = await admin
+      .from("print_orders")
+      .update({ meta_capi_sent_at: new Date().toISOString() })
+      .eq("id", printOrderId)
+      .is("meta_capi_sent_at", null)
+      // COD placed (any step before cancelled), or online paid.
+      .or("and(payment_mode.eq.cod,status.in.(cod_pending,confirmed,shipped,delivered)),and(payment_mode.eq.online,status.in.(paid,shipped,delivered))")
+      .select(
+        "id, status, payment_mode, amount, created_at, paid_at, product_id, product_title, name, phone, city, pincode, state, meta_fbp, meta_fbc, client_ip, client_user_agent, products(slug)",
+      )
+      .maybeSingle<PrintRowForMeta>();
+    if (claim.error) {
+      console.error("[meta-capi] print claim failed", printOrderId, claim.error.message);
+      return;
+    }
+    const o = claim.data;
+    if (!o) return; // already sent, or not an order to count
+
+    const userData: Record<string, unknown> = { country: [sha256("in")] };
+    if (o.phone) userData.ph = [sha256(`91${o.phone}`)];
+    const firstName = (o.name || "").trim().split(/\s+/)[0]?.toLowerCase().replace(/[^\p{L}]/gu, "");
+    if (firstName) userData.fn = [sha256(firstName)];
+    const ct = hashPlain(o.city || "");
+    if (ct) userData.ct = [ct];
+    const zp = hashPlain(o.pincode || "");
+    if (zp) userData.zp = [zp];
+    if (o.meta_fbp) userData.fbp = o.meta_fbp;
+    if (o.meta_fbc) userData.fbc = o.meta_fbc;
+    if (o.client_ip) userData.client_ip_address = o.client_ip;
+    if (o.client_user_agent) userData.client_user_agent = o.client_user_agent;
+
+    const when = o.payment_mode === "online" ? o.paid_at ?? o.created_at : o.created_at;
+    const event = {
+      event_name: "Purchase",
+      event_time: Math.floor(new Date(when).getTime() / 1000),
+      event_id: o.id, // = the browser Purchase's eventID → counted once
+      action_source: "website",
+      event_source_url: o.products?.slug ? `${SITE_URL}/print-order/${o.products.slug}` : SITE_URL,
+      user_data: userData,
+      custom_data: {
+        currency: "INR",
+        value: o.amount,
+        content_ids: o.product_id ? [String(o.product_id)] : [],
+        content_type: "product",
+        content_name: o.product_title,
+        content_category: "printed",
+        order_id: o.id,
+        payment_method: o.payment_mode === "cod" ? "cod" : "online",
+      },
+    };
+
+    const res = await fetch(`https://graph.facebook.com/${GRAPH_VERSION}/${PIXEL_ID}/events?access_token=${encodeURIComponent(TOKEN)}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ data: [event], ...(TEST_EVENT_CODE ? { test_event_code: TEST_EVENT_CODE } : {}) }),
+      cache: "no-store",
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!res.ok) {
+      console.error("[meta-capi] print refused", o.id, res.status, (await res.text()).slice(0, 300));
+      await admin.from("print_orders").update({ meta_capi_sent_at: null }).eq("id", o.id);
+      return;
+    }
+    // Only needed for this one event: don't keep the IP or browser details.
+    await admin.from("print_orders").update({ client_ip: null, client_user_agent: null }).eq("id", o.id);
+    console.error("[meta-capi] print purchase sent", o.id, o.payment_mode, TEST_EVENT_CODE ? "(test)" : "");
+  } catch (error) {
+    console.error("[meta-capi] print failed", printOrderId, String(error));
+  }
+}

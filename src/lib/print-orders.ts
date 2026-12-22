@@ -7,6 +7,7 @@ import { requireAdmin } from "./auth";
 import type { PrintAddress } from "./print-address";
 import type { PrintPayment } from "./print-copy";
 import { sendPrintMessage } from "./print-messages";
+import { sendMetaPrintPurchase } from "./meta-capi";
 
 // ---------------------------------------------------------------------------
 // Printed-book orders (migration 018, client 26 Nov). Separate from e-book
@@ -59,6 +60,8 @@ export async function createPrintOrder(input: {
   amount: number;
   address: PrintAddress;
   visit?: Record<string, unknown> | null;
+  /** Meta cookies + browser (migration 023), or null when the Conversions API is off. */
+  meta?: Record<string, string | null> | null;
 }): Promise<{ id: string; orderNo: string }> {
   const admin = getSupabaseAdmin();
   const { address: a } = input;
@@ -84,6 +87,7 @@ export async function createPrintOrder(input: {
         district: a.district,
         state: a.state,
         ...(input.visit ?? {}),
+        ...(input.meta ?? {}),
       })
       .select("id")
       .single();
@@ -131,7 +135,11 @@ export async function markPrintOrderPaid(opts: {
   }
   // WhatsApp "order received" — once per order (confirm_msg_at), whichever of
   // confirm page / webhook / 10-min check gets here first. Never fails the payment.
-  if (["pending_payment", "failed", "paid"].includes(order.status)) await sendPrintMessage(order.id, "confirm");
+  if (["pending_payment", "failed", "paid"].includes(order.status)) {
+    await sendPrintMessage(order.id, "confirm");
+    // Meta server-side Purchase (₹399), once per order (meta_capi_sent_at).
+    await sendMetaPrintPurchase(order.id);
+  }
   return { id: order.id, orderNo: order.order_no };
 }
 

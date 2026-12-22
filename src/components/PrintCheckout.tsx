@@ -142,7 +142,9 @@ export default function PrintCheckout({ product: source }: { product: Product })
     // COD, or local development without Razorpay keys: the order is placed.
     if (!data.razorpay) {
       setSending(false);
-      if (payment === "online") trackPixel("Purchase", { ...pixel, value: total }, data.orderId);
+      // COD placed (owner, 22 Dec: counts as a Purchase, ₹449) or the local demo payment.
+      // eventID = print order id, the same as the server event → Meta counts it once.
+      trackPixel("Purchase", { ...pixel, value: total, payment_method: payment }, data.orderId);
       return finish();
     }
 
