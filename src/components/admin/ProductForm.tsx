@@ -432,7 +432,7 @@ function Field({ id, label, hint, required, children }: { id: string; label: str
 
 const IMAGE_TYPES = "image/jpeg,image/png,image/webp";
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
-const MAX_PREVIEWS = 6;
+const MAX_PREVIEWS = 12;
 const smallButton =
   "inline-flex min-h-9 items-center gap-1 rounded-lg border px-2.5 py-1.5 text-[11px] font-bold transition";
 

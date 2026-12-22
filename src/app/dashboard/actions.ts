@@ -302,8 +302,8 @@ export async function saveProduct(formData: FormData) {
       .getAll(`keep_preview_${locale}`)
       .map(String)
       .filter((url) => existingGallery.includes(url));
-    if (kept.length + previewFiles.length > 6) {
-      throw new Error("At most 6 preview images per edition (the cover makes 7 images total)");
+    if (kept.length + previewFiles.length > 12) {
+      throw new Error("At most 12 preview images per edition (the cover makes 13 images total)");
     }
     const uploaded = await Promise.all(
       previewFiles.map((file, index) =>
@@ -313,8 +313,8 @@ export async function saveProduct(formData: FormData) {
     const gallery = [...kept, ...uploaded];
     row[`gallery_images_${locale}`] = gallery;
     if (locale === "mr") row.gallery_images = gallery;
-  } else if (previewFiles.length > 6) {
-    throw new Error("Upload at most 6 preview images (the cover makes 7 images total)");
+  } else if (previewFiles.length > 12) {
+    throw new Error("Upload at most 12 preview images (the cover makes 13 images total)");
   } else if (previewFiles.length) {
     const gallery = await Promise.all(
       previewFiles.map((file, index) =>
