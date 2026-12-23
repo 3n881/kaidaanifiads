@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { BookOpen, ChevronLeft, ChevronRight, Maximize2, Sparkles } from "lucide-react";
+import { BookOpen, ChevronLeft, ChevronRight, Maximize2, Play, Sparkles } from "lucide-react";
 import type { Product } from "@/data/catalog";
 import { coverSrc, coverSrcSet, coverThumbSrc, PHONE_COVER_MAX, PHONE_COVER_SIZES, WIDE_COVER_SIZES, WIDE_MEDIA } from "@/lib/covers";
 import { PREVIEW_PAGES } from "@/lib/previews";
@@ -13,6 +13,14 @@ import dynamic from "next/dynamic";
 const SampleReader = dynamic(() => import("./SampleReader"), { ssr: false });
 import { GALLERY_COPY, type GalleryCopy } from "@/lib/product-copy";
 import type { Locale } from "@/lib/i18n";
+
+/**
+ * A gallery entry can be a video (owner, 23 Dec: unboxing clip of the printed
+ * RTI books): an .mp4 in the covers bucket, with "<same name>-poster.jpg" as its
+ * still frame. Served straight from storage (it supports seeking), not resized.
+ */
+const isVideo = (url: string) => /\.mp4(\?|$)/i.test(url);
+const posterOf = (url: string) => url.replace(/\.mp4(\?.*)?$/i, "-poster.jpg");
 
 /**
  * Book preview viewer, laid out like the previous site: page counter and
@@ -42,11 +50,13 @@ export default function ProductGallery({
   const images = product.coverImage ? [product.coverImage, ...samplePages] : samplePages;
   // Keep the full-screen reader in sync with the carousel and bypass the
   // generated preview PDF whenever curated images were supplied.
-  const readerList = images;
+  // The full-screen page reader shows pictures only (videos play in the gallery).
+  const readerList = images.filter((image) => !isVideo(image));
   const [selected, setSelected] = useState(0);
   const [readerAt, setReaderAt] = useState<number | null>(null);
   const total = images.length;
-  const previewPages = curatedPages.length || Math.min(PREVIEW_PAGES, product.pages || PREVIEW_PAGES);
+  const curatedPictures = curatedPages.filter((image) => !isVideo(image)).length;
+  const previewPages = curatedPictures || Math.min(PREVIEW_PAGES, product.pages || PREVIEW_PAGES);
   const go = (step: number) =>
     setSelected((current) => Math.min(Math.max(current + step, 0), total - 1));
   const swipe = useSwipe(go);
@@ -66,6 +76,9 @@ export default function ProductGallery({
   }
 
   const active = images[Math.min(selected, total - 1)];
+  const activeIsVideo = isVideo(active);
+  // Where the tapped picture sits in the reader's list (videos are left out of it).
+  const openReader = () => setReaderAt(Math.max(readerList.indexOf(active), 0));
   // Phones max 600 px, larger screens up to 800 px (same as the preloads in ProductDetail).
   const activeSrcSet = coverSrcSet(active, PHONE_COVER_MAX);
   const wideSrcSet = coverSrcSet(active);
@@ -74,6 +87,21 @@ export default function ProductGallery({
     <div>
       <div className="rounded-2xl border border-brand-100 bg-white p-2 shadow-[var(--shadow-cardhover)]">
         <div className="relative aspect-[3/4] overflow-hidden rounded-xl bg-brand-900" {...swipe}>
+          {activeIsVideo ? (
+            <video
+              key={active}
+              src={active}
+              poster={posterOf(active)}
+              controls
+              muted
+              autoPlay
+              loop
+              playsInline
+              preload="metadata"
+              className="absolute inset-0 h-full w-full bg-black object-contain"
+              aria-label={`${product.title} — video`}
+            />
+          ) : (
           <picture>
             {wideSrcSet && <source media={WIDE_MEDIA} srcSet={wideSrcSet} sizes={WIDE_COVER_SIZES} />}
             {/* Plain <img> on purpose: Supabase files are pre-sized WebP variants. */}
@@ -87,15 +115,18 @@ export default function ProductGallery({
               loading={selected === 0 ? "eager" : "lazy"}
               fetchPriority={selected === 0 ? "high" : undefined}
               className="absolute inset-0 h-full w-full cursor-pointer object-contain"
-              onClick={() => setReaderAt(selected)}
+              onClick={openReader}
             />
           </picture>
+          )}
           <span className="pointer-events-none absolute left-2 top-2 rounded-full bg-black/60 px-2.5 py-1 text-[11px] font-bold text-white">
             {g.page} {selected + 1} / {total}
           </span>
+          {!activeIsVideo && (
           <span className="pointer-events-none absolute right-2 top-2 rounded-md bg-brand-teal px-2 py-1 text-[10px] font-black tracking-wider text-brand-gold">
             PREVIEW
           </span>
+          )}
           {selected > 0 && (
             <ArrowButton side="left" onClick={() => go(-1)} label={g.prevPage} />
           )}
@@ -142,8 +173,15 @@ export default function ProductGallery({
               aria-pressed={selected === index}
               className={`shrink-0 overflow-hidden rounded-lg border-2 bg-white text-center ${selected === index ? "border-brand-teal" : "border-brand-100"}`}
             >
-              {/* eslint-disable-next-line @next/next/no-img-element -- tiny pre-sized storage thumbnail. */}
-              <img src={coverThumbSrc(image)} alt="" width={48} height={64} loading="lazy" className="h-16 w-12 object-cover" />
+              <span className="relative block">
+                {/* eslint-disable-next-line @next/next/no-img-element -- tiny pre-sized storage thumbnail. */}
+                <img src={isVideo(image) ? posterOf(image) : coverThumbSrc(image)} alt="" width={48} height={64} loading="lazy" className="h-16 w-12 object-cover" />
+                {isVideo(image) && (
+                  <span className="absolute inset-0 flex items-center justify-center bg-black/25">
+                    <Play className="h-5 w-5 fill-white text-white" aria-hidden="true" />
+                  </span>
+                )}
+              </span>
               <span className="block py-0.5 text-[10px] font-bold text-brand-600">
                 {index === 0 ? g.cover : index + 1}
               </span>
