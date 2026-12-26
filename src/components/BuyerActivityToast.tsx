@@ -135,7 +135,9 @@ export default function BuyerActivityToast() {
 
   if (!isStorefront(pathname) || chosen !== true || dismissed) return null;
 
-  const activity = ACTIVITIES[locale][index];
+  // The lists differ in length: a name picked in Marathi may not exist in the
+  // language the visitor just switched to (that crashed the whole page).
+  const activity = ACTIVITIES[locale][index % ACTIVITIES[locale].length];
   const copy = COPY[locale];
   const isVisible = visible && shownFor === contextKey;
 

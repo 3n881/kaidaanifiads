@@ -8,7 +8,7 @@ const STORAGE_KEY = "kaf-locale";
 const LanguageContext = createContext<{
   locale: Locale;
   setLocale: (locale: Locale) => void;
-  /** null until read from storage; false = first visit, nothing chosen yet. */
+  /** null until read from storage, then true; false = the language picker is open. */
   chosen: boolean | null;
   /** Shows the language picker again (header language button on phones). */
   openPicker: () => void;
@@ -26,25 +26,13 @@ export default function LanguageProvider({ children }: { children: React.ReactNo
     } catch {
       // Storage may be unavailable in private browsing; Marathi remains default.
     }
-    let frame = 0;
     const id = window.setTimeout(() => {
-      if (storedLocale) {
-        setLocaleState(storedLocale);
-        setChosen(true);
-        return;
-      }
-      // First visit: open the language picker only after the page has been
-      // drawn once. When the scripts ran before the first paint, the picker's
-      // full-screen layer joined that paint and held it ~1.8 s on PageSpeed's
-      // GPU-less phone (score 81 vs 90–97, 12 Oct). Two frames ≈ 1/30 s.
-      frame = requestAnimationFrame(() => {
-        frame = requestAnimationFrame(() => setChosen(false));
-      });
+      // First visit = Marathi, without asking (owner, 26 Dec: no pop-up when the
+      // site opens). The picker opens only from the header's language button.
+      if (storedLocale) setLocaleState(storedLocale);
+      setChosen(true);
     }, 0);
-    return () => {
-      window.clearTimeout(id);
-      cancelAnimationFrame(frame);
-    };
+    return () => window.clearTimeout(id);
   }, []);
 
   useEffect(() => {
@@ -56,8 +44,7 @@ export default function LanguageProvider({ children }: { children: React.ReactNo
       locale,
       chosen,
       openPicker: () => setChosen(false),
-      // Only an explicit choice is remembered — so a first-time visitor (no
-      // saved choice) can be asked which language they want.
+      // Only an explicit choice is remembered (this device + cookie for the order page).
       setLocale: (next: Locale) => {
         setLocaleState(next);
         setChosen(true);

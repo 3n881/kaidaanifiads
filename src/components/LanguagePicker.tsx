@@ -16,9 +16,9 @@ const OPTIONS: Record<Locale, { name: string; line: string; badge: string }> = {
 const HIDDEN_ON = ["/dashboard", "/order"];
 
 /**
- * First-visit language choice. Shown once, until the visitor picks a language
- * (also changeable later from the header). Bottom sheet on phones, centred card
- * on larger screens.
+ * Language choice, opened from the header's language button (phones). It no longer
+ * opens by itself on the first visit (owner, 26 Dec). Bottom sheet on phones,
+ * centred card on larger screens.
  */
 export default function LanguagePicker() {
   const { locale, setLocale, chosen } = useLanguage();
