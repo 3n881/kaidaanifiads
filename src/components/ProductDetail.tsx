@@ -45,7 +45,7 @@ import { useLanguage } from "./LanguageProvider";
 import { UI_COPY } from "@/lib/i18n";
 import { replaceProductAddress } from "@/lib/meta-pixel";
 import { PRODUCT_COPY } from "@/lib/product-copy";
-import { PRINT_COPY, PRINT_PRICE, printOnlineAllowed } from "@/lib/print-copy";
+import { PRINT_COPY, PRINT_PRICE, printOnlineAllowed, printPages } from "@/lib/print-copy";
 // Printed copy = Cash on Delivery only. The book page shows the book price (₹399);
 // the ₹50 COD delivery charge and the ₹449 total are shown on the checkout page (client, 28 Nov).
 
@@ -343,7 +343,7 @@ export default function ProductDetail({
             {isPrint ? (
               <>
                 <Chip icon={Package} title={`${pt.print} (${LANGUAGE_LABELS[product.language]})`} />
-                <Chip icon={BookOpen} title={`${product.pages} ${t.pages}`} />
+                <Chip icon={BookOpen} title={`${printPages(product)} ${t.pages}`} />
                 <Chip icon={Zap} title={pt.printNote} />
               </>
             ) : (

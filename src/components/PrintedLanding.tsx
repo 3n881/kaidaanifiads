@@ -5,7 +5,7 @@ import { CheckCircle2, Package, ShieldCheck, Truck } from "lucide-react";
 import type { Product } from "@/data/catalog";
 import { editionLocaleFor, localizeProduct } from "@/lib/catalog";
 import { previewPdfUrl } from "@/lib/previews";
-import { PRINTED_PAGE_COPY, PRINT_COPY, PRINT_PRICE } from "@/lib/print-copy";
+import { PRINTED_PAGE_COPY, PRINT_COPY, PRINT_PRICE, printPages } from "@/lib/print-copy";
 import ProductGallery from "./ProductGallery";
 import StickyBuyBar from "./StickyBuyBar";
 import ExpandableText from "./ExpandableText";
@@ -58,7 +58,7 @@ export default function PrintedLanding({ product: source }: { product: Product }
             <p className="text-xs font-bold text-green-800">{c.priceTitle}</p>
             <p className="mt-1 flex items-baseline gap-2">
               <span className="text-4xl font-black text-green-700">₹{PRINT_PRICE}</span>
-              {product.pages > 0 && <span className="text-sm font-semibold text-brand-600">· {product.pages} {editionLocale === "en" ? "pages" : editionLocale === "hi" ? "पृष्ठ" : "पाने"}</span>}
+              {printPages(product) > 0 && <span className="text-sm font-semibold text-brand-600">· {printPages(product)} {editionLocale === "en" ? "pages" : editionLocale === "hi" ? "पृष्ठ" : "पाने"}</span>}
             </p>
             <ul className="mt-3 space-y-1.5 text-[13px] font-semibold text-brand-800">
               <li className="flex gap-2"><CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-green-600" aria-hidden="true" /> {c.onlineLine(PRINT_PRICE)}</li>
