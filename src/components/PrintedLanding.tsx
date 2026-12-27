@@ -6,7 +6,6 @@ import type { Product } from "@/data/catalog";
 import { editionLocaleFor, localizeProduct } from "@/lib/catalog";
 import { previewPdfUrl } from "@/lib/previews";
 import { PRINTED_PAGE_COPY, PRINT_COPY, PRINT_PRICE } from "@/lib/print-copy";
-import { trackVisit } from "@/lib/visit-tracking";
 import ProductGallery from "./ProductGallery";
 import StickyBuyBar from "./StickyBuyBar";
 import ExpandableText from "./ExpandableText";
@@ -29,12 +28,10 @@ export default function PrintedLanding({ product: source }: { product: Product }
   const pt = PRINT_COPY[editionLocale];
   const href = `/print-order/${source.slug}`;
   const previewUrl = source.availableLocales?.includes(editionLocale) ? previewPdfUrl(product.slug, editionLocale) : null;
-  const tap = () => trackVisit("buy_tap", source.id, true);
 
   const orderButton = (extra = "") => (
     <Link
       href={href}
-      onClick={tap}
       className={`font-deva inline-flex w-full items-center justify-center gap-2 rounded-xl bg-brand-gold px-5 py-3.5 text-base font-extrabold text-brand-teal shadow-lg transition hover:brightness-95 active:scale-[0.98] ${extra}`}
     >
       <Package className="h-5 w-5 shrink-0" aria-hidden="true" /> {c.order(PRINT_PRICE)}

@@ -265,6 +265,8 @@ export async function getPrintOrdersView(filters: PrintFilters) {
     counts.all++;
     if (TODO.includes(o.status)) counts.todo++;
     if (o.status === "returned") counts.cancelled++;
+    // "Not paid yet" = online payment not finished: left open or failed.
+    else if (o.status === "failed") counts.pending_payment++;
     else if ((PRINT_TABS as readonly string[]).includes(o.status)) counts[o.status as PrintTab]++;
   }
   const money = {
@@ -275,7 +277,7 @@ export async function getPrintOrdersView(filters: PrintFilters) {
   const q = filters.q.trim().toLowerCase();
   const digits = q.replace(/\D/g, "");
   const rows = all
-    .filter((o) => (filters.tab === "all" ? true : filters.tab === "todo" ? TODO.includes(o.status) : filters.tab === "cancelled" ? o.status === "cancelled" || o.status === "returned" : o.status === filters.tab))
+    .filter((o) => (filters.tab === "all" ? true : filters.tab === "todo" ? TODO.includes(o.status) : filters.tab === "cancelled" ? o.status === "cancelled" || o.status === "returned" : filters.tab === "pending_payment" ? o.status === "pending_payment" || o.status === "failed" : o.status === filters.tab))
     .filter((o) => !q || o.order_no.toLowerCase().includes(q.replace(/^#/, "")) || (digits.length >= 3 && o.phone.includes(digits)) || o.name.toLowerCase().includes(q) || o.pincode.includes(q));
   return { ready: true as const, rows, counts, money, total: all.length };
 }

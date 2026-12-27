@@ -7,7 +7,8 @@
 
 import { isPrivatePath } from "./meta-pixel";
 
-export type VisitEvent = "visit" | "book_view" | "buy_tap" | "details" | "razorpay_open";
+/** print_open = the printed checkout was opened (migration 024). */
+export type VisitEvent = "visit" | "book_view" | "buy_tap" | "details" | "razorpay_open" | "print_open";
 
 export interface VisitSource {
   utm_source?: string;

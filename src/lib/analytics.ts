@@ -6,7 +6,7 @@ import { requireAdmin } from "./auth";
 import { failureLabel } from "./payment-failure";
 import { isMissingSchema } from "./visit-events";
 import { ADMIN_DATA_TAG, SALES_START, parseOrderFilters, periodRange } from "./sales";
-import { printBooks, printStats, readPrintRows, type PrintStats } from "./print-stats";
+import { isPlaced, printBooks, printDaily, printSales, printStats, readPrintRows, type PrintRow, type PrintSales, type PrintStats } from "./print-stats";
 
 // ---------------------------------------------------------------------------
 // Dashboard → Analytics: everything we can learn from data we already keep
@@ -59,6 +59,8 @@ export interface Analytics {
   readAt: string;
   /** Printed books in the period (owner, 12 Dec): totals, and per book. available=false: table missing. */
   print: { available: boolean; stats: PrintStats; books: Array<PrintStats & { productId: number }> };
+  /** E-books + printed books together (27 Dec): money in hand only, so COD counts once it is delivered. */
+  total: { received: number; receivedChange: number | null; orders: number };
   period: { start: string | null; end: string; previousDays: number | null };
   money: {
     revenue: number;
@@ -74,7 +76,7 @@ export interface Analytics {
     conversionChange: number | null;
   };
   /** One entry per IST day of the period (at least the last 7 days), oldest first. */
-  daily: Array<{ date: string; paid: number; revenue: number; tries: number }>;
+  daily: Array<{ date: string; paid: number; revenue: number; tries: number; printed: number; printReceived: number }>;
   lost: {
     sales: number;
     value: number;
@@ -89,6 +91,8 @@ export interface Analytics {
     /** Lost sales with a WhatsApp number: reminded vs not. */
     reminded: { sales: number; recovered: number; value: number };
     notReminded: { sales: number; recovered: number };
+    /** Printed books: online payments started and not finished (one buyer + one book once). */
+    print: { sales: number; value: number; orderedLater: number };
   };
   failures: { total: number; reasons: Counted; methods: Counted };
   books: Array<{ productId: number; tries: number; paid: number; revenue: number; conversion: number | null; lowConversion: boolean }>;
@@ -104,9 +108,11 @@ export interface Analytics {
     allTimeBuyers: number;
     /** Books bought by the same person (all time), most common pairs first. */
     pairs: Array<{ a: number; b: number; buyers: number }>;
+    /** People who ordered a printed book in the period (by phone number). */
+    print: { buyers: number; alsoEbook: number; onlyPrinted: number; repeat: number };
   };
-  hours: Array<{ hour: number; paid: number; tries: number; failed: number }>;
-  weekdays: Array<{ day: number; paid: number; tries: number }>;
+  hours: Array<{ hour: number; paid: number; tries: number; failed: number; printed: number }>;
+  weekdays: Array<{ day: number; paid: number; tries: number; printed: number }>;
   whatsapp: {
     since: string;
     sent: number;
@@ -116,10 +122,17 @@ export interface Analytics {
     paid: number;
     paidWithPdf: number;
     downloaded: number;
+    /** Messages to printed-book buyers. */
+    print: { confirm: { sent: number; refused: number }; dispatch: { sent: number; refused: number } };
     /** The latest messages (any period) were all refused — likely the Interakt wallet. */
     refusingNow: boolean;
   };
-  ads: { since: string; fromAds: { tries: number; paid: number; revenue: number }; other: { tries: number; paid: number; revenue: number } };
+  ads: {
+    since: string;
+    fromAds: { tries: number; paid: number; revenue: number };
+    other: { tries: number; paid: number; revenue: number };
+    print: { fromAds: PrintSales; other: PrintSales };
+  };
   traffic: Traffic;
   insights: Array<{ tone: "good" | "bad" | "info"; text: string }>;
 }
@@ -137,15 +150,24 @@ export interface CampaignRow {
   source: string;
   visits: number;
   buyTaps: number;
+  /** E-books paid, and their ₹. */
   sales: number;
   revenue: number;
-  /** Paid visits ÷ visits. */
+  /** Printed books ordered in the period: paid online, COD, ₹ received, ₹ due on delivery. */
+  print: PrintSales;
+  /** Visits that bought anything (e-book paid or printed book ordered) ÷ visits. */
   conversion: number | null;
   /** Typed in by an admin (campaign_spend), for the whole campaign. */
   spend: number | null;
+  /** All-time ₹ in hand: e-books + printed (COD once delivered). */
   allTimeRevenue: number;
+  /** All-time COD ₹ still to come. */
+  allTimeDue: number;
   roas: number | null;
 }
+
+/** Printed-book path. Counted from the first recorded opening of the printed checkout. */
+export const PRINT_FUNNEL_STEPS = ["Book page", "Printed checkout opened", "Order sent", "Order placed"] as const;
 
 export interface Traffic {
   /** Migration 016 applied (events table readable). */
@@ -158,6 +180,10 @@ export interface Traffic {
   books: Array<{ productId: number; steps: number[] }>;
   campaigns: CampaignRow[];
   ads: CampaignRow[];
+  /** Visits that ordered a printed book, and how many of those did not also pay for an e-book. */
+  printVisits: number;
+  printOnlyVisits: number;
+  printFunnel: { since: string | null; steps: number[]; books: Array<{ productId: number; steps: number[] }> };
   /** Paid orders in the period with no visit record (older pages, blocked storage, bought from a private tab). */
   untrackedSales: number;
 }
@@ -171,6 +197,7 @@ const untaggedLabel = (source: string, fromAd: boolean) =>
   fromAd ? "Meta ad (no campaign tag)" : source === "direct" ? "Direct / typed / app" : `From ${source}`;
 
 const buyerOf = (o: OrderRow) => (o.buyer_contact || o.whatsapp_number || "").replace(/\D/g, "").slice(-10) || null;
+const printBuyer = (r: PrintRow) => (r.phone || "").replace(/\D/g, "").slice(-10) || null;
 const net = (o: OrderRow) => Number(o.amount || 0) - Number(o.refunded_amount || 0);
 const dropKind = (o: OrderRow): DropKind => (o.status === "failed" ? "failed" : o.checkout_closed_at ? "cancelled" : "pending");
 const pctChange = (now: number, then: number) => (then > 0 ? ((now - then) / then) * 100 : null);
@@ -195,15 +222,16 @@ export async function getAnalytics(filters: ReturnType<typeof parseOrderFilters>
 const cachedAnalytics = unstable_cache(
   (period: string, from: string, to: string) =>
     computeAnalytics(parseOrderFilters({ period, from, to })),
-  ["admin-analytics-v3"],
+  ["admin-analytics-v4"],
   { revalidate: 30, tags: [ADMIN_DATA_TAG] },
 );
 
-async function computeAnalytics(filters: ReturnType<typeof parseOrderFilters>): Promise<Analytics> {
+/** The calculation itself (no auth check — callers must be admin-guarded). */
+export async function computeAnalytics(filters: ReturnType<typeof parseOrderFilters>): Promise<Analytics> {
   const admin = getSupabaseAdmin();
   const now = Date.now();
   // Every order + WhatsApp record (paged: Supabase returns ≤ 1,000 rows per request).
-  const [ordersRes, logRes, productsRes] = await Promise.all([
+  const [ordersRes, logRes, productsRes, printRes] = await Promise.all([
     fetchAll<OrderRow>(() =>
       admin
         .from("orders")
@@ -218,6 +246,7 @@ async function computeAnalytics(filters: ReturnType<typeof parseOrderFilters>): 
       admin.from("whatsapp_log").select("order_id, kind, ok, created_at").order("created_at", { ascending: true }).order("id", { ascending: true }),
     ),
     admin.from("products").select("id, is_combo, title, title_mr"),
+    readPrintRows(admin, SALES_START),
   ]);
   if (ordersRes.error) throw new Error(ordersRes.error.message);
   if (productsRes.error) throw new Error(productsRes.error.message);
@@ -232,10 +261,14 @@ async function computeAnalytics(filters: ReturnType<typeof parseOrderFilters>): 
   const floor = ms(SALES_START);
   const start = Math.max(range.start ?? floor, floor);
   const end = range.end ?? now;
-  const [traffic, printRes] = await Promise.all([readTraffic(admin, all, start, end), readPrintRows(admin, SALES_START)]);
   if (printRes.error) console.error("[analytics] print_orders", printRes.error.message);
   const printRows = printRes.error ? [] : printRes.data;
+  const traffic = await readTraffic(admin, all, printRows, start, end);
   const inRange = (iso: string, a: number, b: number) => ms(iso) >= a && ms(iso) < b;
+  // Printed books: every order row of the period, and the ones really placed.
+  const printNow = printRows.filter((r) => inRange(r.created_at, start, end));
+  const placedNow = printNow.filter(isPlaced);
+  const printTotals = printStats(printRows, start, end);
   const rows = all.filter((o) => inRange(o.created_at, start, end));
   const prevStart = range.prevStart !== null ? Math.max(range.prevStart, floor) : null;
   const prev = prevStart !== null && range.prevEnd !== null && prevStart < range.prevEnd ? all.filter((o) => inRange(o.created_at, prevStart, range.prevEnd!)) : null;
@@ -262,15 +295,24 @@ async function computeAnalytics(filters: ReturnType<typeof parseOrderFilters>): 
     conversionChange: conversion !== null && prevConversion ? (conversion - prevConversion) * 100 : null,
   };
 
+  const received = revenue + printTotals.received;
+  const prevReceived = prev && prevStart !== null ? prevRevenue + printStats(printRows, prevStart, range.prevEnd!).received : null;
+  const total: Analytics["total"] = {
+    received,
+    receivedChange: prevReceived === null ? null : pctChange(received, prevReceived),
+    orders: paidRows.length + placedNow.length,
+  };
+
   // ---- daily (at least 7 days, at most the last 120)
   const dayStart = Math.min(start, now - 6 * DAY_MS);
   const days: string[] = [];
   for (let t = dayStart; istDate(t) <= istDate(end - 1); t += DAY_MS) days.push(istDate(t));
   const dayList = [...new Set(days)].slice(-120);
-  const daily = dayList.map((date) => {
+  const printByDay = printDaily(printRows, dayList, istDate);
+  const daily = dayList.map((date, i) => {
     const of = all.filter((o) => istDate(ms(o.created_at)) === date);
     const paid = of.filter((o) => o.status === "paid");
-    return { date, paid: paid.length, revenue: paid.reduce((s, o) => s + net(o), 0), tries: tries(of) };
+    return { date, paid: paid.length, revenue: paid.reduce((s, o) => s + net(o), 0), tries: tries(of), printed: printByDay[i].prepaidCount + printByDay[i].codCount, printReceived: printByDay[i].prepaid + printByDay[i].collected };
   });
 
   // ---- lost sales & recovery
@@ -319,6 +361,17 @@ async function computeAnalytics(filters: ReturnType<typeof parseOrderFilters>): 
     }
   }
   minutesBack.sort((a, b) => a - b);
+  // Printed books: online payment opened but not paid. "Ordered later" = the same
+  // number then placed a printed order for that book (COD counts).
+  const printKey = (r: PrintRow) => `${printBuyer(r) ?? r.id}|${r.product_id}`;
+  const unfinished = new Map<string, PrintRow>();
+  for (const r of printNow) if (r.payment_mode === "online" && !r.paid_at) unfinished.set(printKey(r), unfinished.get(printKey(r)) ?? r);
+  const placedAll = printRows.filter(isPlaced);
+  const lostPrint = {
+    sales: unfinished.size,
+    value: [...unfinished.values()].reduce((s, r) => s + Number(r.amount || 0), 0),
+    orderedLater: [...unfinished].filter(([key, r]) => placedAll.some((p) => printKey(p) === key && ms(p.created_at) > ms(r.created_at))).length,
+  };
   const lost: Analytics["lost"] = {
     sales: groups.size,
     value: lostValue,
@@ -331,6 +384,7 @@ async function computeAnalytics(filters: ReturnType<typeof parseOrderFilters>): 
     medianMinutesBack: minutesBack.length ? Math.round(minutesBack[Math.floor(minutesBack.length / 2)]) : null,
     reminded,
     notReminded,
+    print: lostPrint,
   };
 
   // ---- why payments failed
@@ -390,6 +444,13 @@ async function computeAnalytics(filters: ReturnType<typeof parseOrderFilters>): 
     })
     .sort((x, y) => y.buyers - x.buyers)
     .slice(0, 5);
+  const printBuyers = new Set(placedNow.map(printBuyer).filter((b): b is string => Boolean(b)));
+  const printCount = new Map<string, number>();
+  for (const p of placedAll) {
+    const b = printBuyer(p);
+    if (b) printCount.set(b, (printCount.get(b) ?? 0) + 1);
+  }
+  const alsoEbook = [...printBuyers].filter((b) => paidCount.has(b)).length;
   const customers: Analytics["customers"] = {
     buyers: buyersNow.size,
     newBuyers: [...buyersNow].filter((b) => (firstPaid.get(b) ?? 0) >= start).length,
@@ -398,21 +459,28 @@ async function computeAnalytics(filters: ReturnType<typeof parseOrderFilters>): 
     oneBookBuyers: [...owns.values()].filter((s) => s.size === 1).length,
     allTimeBuyers: owns.size,
     pairs,
+    print: {
+      buyers: printBuyers.size,
+      alsoEbook,
+      onlyPrinted: printBuyers.size - alsoEbook,
+      repeat: [...printBuyers].filter((b) => (printCount.get(b) ?? 0) >= 2).length,
+    },
   };
 
   // ---- timing (when people try and buy)
   const hours = Array.from({ length: 24 }, (_, hour) => {
     const of = rows.filter((o) => istHour(ms(o.created_at)) === hour);
-    return { hour, paid: of.filter((o) => o.status === "paid").length, tries: tries(of), failed: of.filter((o) => o.status === "failed").length };
+    return { hour, paid: of.filter((o) => o.status === "paid").length, tries: tries(of), failed: of.filter((o) => o.status === "failed").length, printed: placedNow.filter((r) => istHour(ms(r.created_at)) === hour).length };
   });
   const weekdays = Array.from({ length: 7 }, (_, day) => {
     const of = rows.filter((o) => istWeekday(ms(o.created_at)) === day);
-    return { day, paid: of.filter((o) => o.status === "paid").length, tries: tries(of) };
+    return { day, paid: of.filter((o) => o.status === "paid").length, tries: tries(of), printed: placedNow.filter((r) => istWeekday(ms(r.created_at)) === day).length };
   });
 
   // ---- WhatsApp
   const logNow = log.filter((l) => inRange(l.created_at, start, end));
   const latest = log.slice(-3);
+  const kindCount = (kind: string) => ({ sent: logNow.filter((l) => l.ok && l.kind === kind).length, refused: logNow.filter((l) => !l.ok && l.kind === kind).length });
   const whatsapp: Analytics["whatsapp"] = {
     since: WHATSAPP_LOG_START,
     sent: logNow.filter((l) => l.ok).length,
@@ -425,6 +493,7 @@ async function computeAnalytics(filters: ReturnType<typeof parseOrderFilters>): 
     paid: paidRows.length,
     paidWithPdf: paidRows.filter((o) => (o.whatsapp_sends ?? 0) > 0).length,
     downloaded: paidRows.filter((o) => (o.download_count ?? 0) > 0).length,
+    print: { confirm: kindCount("print_confirm"), dispatch: kindCount("print_dispatch") },
     refusingNow: latest.length === 3 && latest.every((l) => !l.ok) && now - ms(latest[2].created_at) < 12 * 60 * 60 * 1000,
   };
 
@@ -438,11 +507,14 @@ async function computeAnalytics(filters: ReturnType<typeof parseOrderFilters>): 
     since: AD_DATA_START,
     fromAds: adPart(adRows.filter((o) => o.meta_fbc)),
     other: adPart(adRows.filter((o) => !o.meta_fbc)),
+    // Printed orders carry the visit's own ad-click flag instead.
+    print: { fromAds: printSales(placedNow.filter((r) => r.from_ad)), other: printSales(placedNow.filter((r) => !r.from_ad)) },
   };
 
   return {
     readAt: new Date(now).toISOString(),
-    print: { available: !printRes.error, stats: printStats(printRows, start, end), books: printBooks(printRows, start, end) },
+    print: { available: !printRes.error, stats: printTotals, books: printBooks(printRows, start, end) },
+    total,
     period: { start: new Date(start).toISOString(), end: new Date(end).toISOString(), previousDays: prev ? Math.round((end - start) / DAY_MS) : null },
     money,
     daily,
@@ -457,7 +529,7 @@ async function computeAnalytics(filters: ReturnType<typeof parseOrderFilters>): 
     whatsapp,
     ads,
     traffic,
-    insights: buildInsights({ money, lost, failures, books, hours, whatsapp, ads, traffic }, (id) => {
+    insights: buildInsights({ total, money, lost, failures, books, hours, whatsapp, ads, traffic, codWaiting: placedAll.filter((r) => r.status === "cod_pending").length }, (id) => {
       const p = products.find((x) => x.id === id);
       return p?.title_mr || p?.title || `#${id}`;
     }),
@@ -469,9 +541,12 @@ async function computeAnalytics(filters: ReturnType<typeof parseOrderFilters>): 
  * analytics_funnel() in the database; sales and revenue per campaign from the
  * tags saved on each order. Before the migration everything is empty (ready: false).
  */
-async function readTraffic(admin: ReturnType<typeof getSupabaseAdmin>, all: OrderRow[], start: number, end: number): Promise<Traffic> {
-  const empty: Traffic = { ready: false, since: null, funnel: FUNNEL_STEPS.map(() => 0), books: [], campaigns: [], ads: [], untrackedSales: 0 };
-  const [funnelRes, firstRes, attrRes, spendRes] = await Promise.all([
+async function readTraffic(admin: ReturnType<typeof getSupabaseAdmin>, all: OrderRow[], printRows: PrintRow[], start: number, end: number): Promise<Traffic> {
+  const empty: Traffic = {
+    ready: false, since: null, funnel: FUNNEL_STEPS.map(() => 0), books: [], campaigns: [], ads: [], untrackedSales: 0,
+    printVisits: 0, printOnlyVisits: 0, printFunnel: { since: null, steps: [], books: [] },
+  };
+  const [funnelRes, firstRes, attrRes, spendRes, printFunnel] = await Promise.all([
     // Grouped rows from the database; paged too in case campaigns × steps pass 1,000.
     fetchAll<FunnelRow>(() => admin.rpc("analytics_funnel", { p_start: new Date(start).toISOString(), p_end: new Date(end).toISOString() })),
     admin.from("events").select("created_at").order("created_at", { ascending: true }).limit(1),
@@ -484,6 +559,7 @@ async function readTraffic(admin: ReturnType<typeof getSupabaseAdmin>, all: Orde
         .order("id", { ascending: true }),
     ),
     admin.from("campaign_spend").select("campaign, spend"),
+    readPrintFunnel(admin, printRows, start, end),
   ]);
   for (const res of [funnelRes, firstRes, attrRes, spendRes]) {
     if (res.error && isMissingSchema(res.error.code)) return empty;
@@ -513,6 +589,14 @@ async function readTraffic(admin: ReturnType<typeof getSupabaseAdmin>, all: Orde
     .map((a) => ({ a, o: orderById.get(a.id) }))
     .filter((x): x is { a: AttributionRow; o: OrderRow } => x.o?.status === "paid");
 
+  // Printed books: every order carries its visit id and campaign tags (print_orders).
+  const placedPrint = printRows.filter(isPlaced);
+  const inPeriodPrint = (r: PrintRow) => ms(r.created_at) >= start && ms(r.created_at) < end;
+  const ebookVisits = new Set(paidTracked.map(({ a }) => a.visit_id));
+  const visitsOf = (list: PrintRow[]) => new Set(list.map((r) => r.visit_id).filter((v): v is string => Boolean(v)));
+  const printVisitIds = visitsOf(placedPrint.filter(inPeriodPrint));
+  const printOnlyVisits = [...printVisitIds].filter((v) => !ebookVisits.has(v)).length;
+
   const build = (byAd: boolean): CampaignRow[] => {
     const groups = new Map<string, CampaignRow>();
     const group = (campaign: string | null, content: string | null, source: string, fromAd: boolean) => {
@@ -522,7 +606,7 @@ async function readTraffic(admin: ReturnType<typeof getSupabaseAdmin>, all: Orde
       let row = groups.get(key);
       if (!row) {
         const spend = !byAd && campaign ? spendOf.get(campaign) ?? null : null;
-        row = { key, label, ad, tagged: Boolean(campaign), source, visits: 0, buyTaps: 0, sales: 0, revenue: 0, conversion: null, spend, allTimeRevenue: 0, roas: null };
+        row = { key, label, ad, tagged: Boolean(campaign), source, visits: 0, buyTaps: 0, sales: 0, revenue: 0, print: { prepaid: 0, cod: 0, received: 0, due: 0 }, conversion: null, spend, allTimeRevenue: 0, allTimeDue: 0, roas: null };
         groups.set(key, row);
       }
       return row;
@@ -542,21 +626,69 @@ async function readTraffic(admin: ReturnType<typeof getSupabaseAdmin>, all: Orde
         row.revenue += net(o);
       }
     }
+    const printGroups = new Map<string, PrintRow[]>();
+    for (const r of placedPrint) {
+      const source = { utm_source: r.utm_source ?? null, from_ad: Boolean(r.from_ad), referrer_host: r.referrer_host ?? null };
+      const { key } = group(r.utm_campaign ?? null, r.utm_content ?? null, sourceOf(source), source.from_ad);
+      printGroups.set(key, [...(printGroups.get(key) ?? []), r]);
+    }
     const list = [...groups.values()];
     for (const row of list) {
-      row.conversion = row.visits ? (paidVisits.get(row.key) ?? 0) / row.visits : null;
+      const printed = printGroups.get(row.key) ?? [];
+      const allTime = printSales(printed);
+      const now = printed.filter(inPeriodPrint);
+      row.print = printSales(now);
+      row.allTimeRevenue += allTime.received;
+      row.allTimeDue = allTime.due;
+      const printOnly = [...visitsOf(now)].filter((v) => !ebookVisits.has(v)).length;
+      row.conversion = row.visits ? Math.min(1, ((paidVisits.get(row.key) ?? 0) + printOnly) / row.visits) : null;
       row.roas = row.spend ? row.allTimeRevenue / row.spend : null;
     }
+    // Best first by ₹ sold: received + COD on its way.
+    const sold = (r: CampaignRow) => r.revenue + r.print.received + r.print.due;
     return list
-      .filter((r) => r.visits > 0 || r.sales > 0 || r.spend !== null)
-      .sort((x, y) => y.revenue - x.revenue || y.visits - x.visits);
+      .filter((r) => r.visits > 0 || r.sales > 0 || r.print.prepaid + r.print.cod > 0 || r.spend !== null)
+      .sort((x, y) => sold(y) - sold(x) || y.visits - x.visits);
   };
 
   const trackedIds = new Set(attribution.map((a) => a.id));
   const trackingFrom = since ? ms(since) : Infinity;
   const untrackedSales = all.filter((o) => o.status === "paid" && inPeriod(o) && ms(o.created_at) >= trackingFrom && !trackedIds.has(o.id)).length;
 
-  return { ready: true, since, funnel, books, campaigns: build(false), ads: build(true).filter((r) => r.tagged).slice(0, 15), untrackedSales };
+  return { ready: true, since, funnel, books, campaigns: build(false), ads: build(true).filter((r) => r.tagged).slice(0, 15), untrackedSales, printVisits: printVisitIds.size, printOnlyVisits, printFunnel };
+}
+
+/**
+ * Printed path (migration 024): book page → printed checkout opened → order sent →
+ * placed (COD, or paid online). Opening the checkout is recorded only since
+ * 27 Dec 2026, so the whole path counts from its first record — never from
+ * before, where the second step would read 0.
+ */
+async function readPrintFunnel(admin: ReturnType<typeof getSupabaseAdmin>, printRows: PrintRow[], start: number, end: number): Promise<Traffic["printFunnel"]> {
+  const none: Traffic["printFunnel"] = { since: null, steps: [], books: [] };
+  const first = await admin.from("events").select("created_at").eq("name", "print_open").gte("created_at", "2026-12-27T00:00:00Z").order("created_at", { ascending: true }).limit(1);
+  const since = (first.data?.[0] as { created_at: string } | undefined)?.created_at;
+  if (first.error || !since) return none;
+  const from = Math.max(start, ms(since));
+  if (from >= end) return { ...none, since };
+  const { data, error } = await admin.rpc("analytics_print_funnel", { p_start: new Date(from).toISOString(), p_end: new Date(end).toISOString() });
+  if (error) {
+    console.error("[analytics] print funnel", error.message);
+    return none;
+  }
+  const rows = data as Array<{ product_id: number | null; viewed: number; opened: number }>;
+  const sent = printRows.filter((r) => r.visit_id && ms(r.created_at) >= from && ms(r.created_at) < end);
+  const visits = (list: PrintRow[]) => new Set(list.map((r) => r.visit_id)).size;
+  const steps = (productId: number | null) => {
+    const seen = rows.find((r) => r.product_id === productId);
+    const of = productId === null ? sent : sent.filter((r) => r.product_id === productId);
+    return [Number(seen?.viewed ?? 0), Number(seen?.opened ?? 0), visits(of), visits(of.filter(isPlaced))];
+  };
+  const books = rows
+    .filter((r) => r.product_id !== null && Number(r.opened) > 0)
+    .map((r) => ({ productId: r.product_id!, steps: steps(r.product_id) }))
+    .sort((a, b) => b.steps[1] - a.steps[1]);
+  return { since, steps: steps(null), books };
 }
 
 const pct = (n: number) => `${Math.round(n * 100)}%`;
@@ -565,16 +697,19 @@ const hourLabel = (h: number) => `${((h + 11) % 12) + 1} ${h < 12 ? "am" : "pm"}
 
 /** Plain-language findings for the top of the page, most urgent first. */
 function buildInsights(
-  a: Pick<Analytics, "money" | "lost" | "failures" | "books" | "hours" | "whatsapp" | "ads" | "traffic">,
+  a: Pick<Analytics, "total" | "money" | "lost" | "failures" | "books" | "hours" | "whatsapp" | "ads" | "traffic"> & { codWaiting: number },
   title: (productId: number) => string,
 ): Analytics["insights"] {
   const out: Analytics["insights"] = [];
   if (a.whatsapp.refusingNow) {
     out.push({ tone: "bad", text: "WhatsApp is refusing messages right now — check the Interakt wallet balance, then use “Send all again” on the WhatsApp page." });
   }
-  if (a.money.revenueChange !== null) {
-    const up = a.money.revenueChange >= 0;
-    out.push({ tone: up ? "good" : "bad", text: `Revenue is ${up ? "up" : "down"} ${Math.abs(Math.round(a.money.revenueChange))}% compared with the period before.` });
+  if (a.codWaiting >= 20) {
+    out.push({ tone: "bad", text: `${a.codWaiting.toLocaleString("en-IN")} printed COD orders are still “waiting to confirm”. Mark them Confirmed, Shipped and Delivered on the Printed page — their money counts only once they are delivered.` });
+  }
+  if (a.total.receivedChange !== null) {
+    const up = a.total.receivedChange >= 0;
+    out.push({ tone: up ? "good" : "bad", text: `Money received is ${up ? "up" : "down"} ${Math.abs(Math.round(a.total.receivedChange))}% compared with the period before (e-books + printed).` });
   }
   if (a.failures.total >= 3 && a.failures.reasons[0]) {
     const [label, n] = a.failures.reasons[0];
@@ -605,8 +740,9 @@ function buildInsights(
       text: `Buyers who got a WhatsApp reminder came back ${pct(withRate)} of the time, against ${pct(withoutRate)} without one.`,
     });
   }
-  const bestHours = [...a.hours].sort((x, y) => y.paid - x.paid).filter((h) => h.paid > 0).slice(0, 3);
-  if (bestHours.length >= 2 && a.money.paid >= 10) {
+  const sold = (h: Analytics["hours"][number]) => h.paid + h.printed;
+  const bestHours = [...a.hours].sort((x, y) => sold(y) - sold(x)).filter((h) => sold(h) > 0).slice(0, 3);
+  if (bestHours.length >= 2 && a.total.orders >= 10) {
     out.push({ tone: "info", text: `Most sales come around ${bestHours.map((h) => hourLabel(h.hour)).join(", ")} — good times to run ads.` });
   }
   const low = a.books.find((b) => b.lowConversion);
@@ -627,14 +763,16 @@ function buildInsights(
       });
     }
   }
-  const best = a.traffic.campaigns.filter((c) => c.tagged && c.sales > 0).sort((x, y) => y.revenue - x.revenue)[0];
+  // Campaigns come sorted, best first (e-books + printed).
+  const best = a.traffic.campaigns.find((c) => c.tagged && c.sales + c.print.prepaid + c.print.cod > 0);
   if (best) {
-    out.push({ tone: "good", text: `Best campaign: “${best.label}” — ${best.sales} sales, ${inr(best.revenue)}${best.roas !== null ? `, ${best.roas.toFixed(1)}× its ad spend` : ""}.` });
+    const parts = [`${best.sales} e-books`, `${best.print.prepaid + best.print.cod} printed`];
+    out.push({ tone: "good", text: `Best campaign: “${best.label}” — ${parts.join(" + ")}, ${inr(best.revenue + best.print.received)} received${best.print.due ? ` and ${inr(best.print.due)} COD to come` : ""}${best.roas !== null ? `, ${best.roas.toFixed(1)}× its ad spend` : ""}.` });
   }
-  const ad = a.ads.fromAds;
-  const totalPaid = ad.paid + a.ads.other.paid;
-  if (totalPaid >= 5) {
-    out.push({ tone: "info", text: `${pct(ad.paid / totalPaid)} of sales come from Meta ad clicks (${inr(ad.revenue)}).` });
+  const adOrders = a.ads.fromAds.paid + a.ads.print.fromAds.prepaid + a.ads.print.fromAds.cod;
+  const allOrders = adOrders + a.ads.other.paid + a.ads.print.other.prepaid + a.ads.print.other.cod;
+  if (allOrders >= 5) {
+    out.push({ tone: "info", text: `${pct(adOrders / allOrders)} of orders (e-books + printed) come from Meta ad clicks.` });
   }
   return out;
 }

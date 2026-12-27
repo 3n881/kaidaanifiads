@@ -20,6 +20,14 @@ export interface PrintRow {
   created_at: string;
   paid_at: string | null;
   delivered_at: string | null;
+  /** Buyer + how the visit arrived (Analytics: buyers, campaigns, funnel). */
+  phone?: string | null;
+  visit_id?: string | null;
+  utm_source?: string | null;
+  utm_campaign?: string | null;
+  utm_content?: string | null;
+  from_ad?: boolean | null;
+  referrer_host?: string | null;
 }
 
 export interface PrintStats {
@@ -45,7 +53,8 @@ export interface PrintStats {
   received: number;
 }
 
-export const PRINT_COLUMNS = "id, product_id, payment_mode, amount, status, created_at, paid_at, delivered_at";
+export const PRINT_COLUMNS =
+  "id, product_id, payment_mode, amount, status, created_at, paid_at, delivered_at, phone, visit_id, utm_source, utm_campaign, utm_content, from_ad, referrer_host";
 
 export function readPrintRows(admin: ReturnType<typeof getSupabaseAdmin>, sinceIso: string) {
   return fetchAll<PrintRow>(() =>
@@ -60,6 +69,33 @@ export function readPrintRows(admin: ReturnType<typeof getSupabaseAdmin>, sinceI
 
 const DEAD = new Set(["cancelled", "returned"]);
 const isPrepaid = (r: PrintRow) => r.payment_mode === "online" && !!r.paid_at && !DEAD.has(r.status);
+const isCod = (r: PrintRow) => r.payment_mode === "cod" && !DEAD.has(r.status);
+
+/** A real order: COD placed or online paid (not cancelled / returned, not an unfinished online payment). */
+export const isPlaced = (r: PrintRow) => isPrepaid(r) || isCod(r);
+
+/** Orders with their money split in two: already received, and COD cash still to come on delivery. */
+export interface PrintSales {
+  prepaid: number;
+  cod: number;
+  received: number;
+  due: number;
+}
+export function printSales(rows: PrintRow[]): PrintSales {
+  const t: PrintSales = { prepaid: 0, cod: 0, received: 0, due: 0 };
+  for (const r of rows) {
+    const amount = Number(r.amount || 0);
+    if (isPrepaid(r)) {
+      t.prepaid++;
+      t.received += amount;
+    } else if (isCod(r)) {
+      t.cod++;
+      if (r.status === "delivered") t.received += amount;
+      else t.due += amount;
+    }
+  }
+  return t;
+}
 
 /**
  * Orders placed in [from, to) by created_at; COD cash collected in [from, to)

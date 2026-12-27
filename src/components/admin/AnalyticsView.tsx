@@ -25,7 +25,8 @@ import { CustomRange, FreshnessBadge, PendingHint, RefreshButton } from "@/compo
 import { KpiCard, Trend } from "@/components/admin/OrdersView";
 import type { AdminProduct } from "@/lib/admin";
 import CampaignSpendInput from "@/components/admin/CampaignSpendInput";
-import { FUNNEL_STEPS, type Analytics, type CampaignRow, type Counted } from "@/lib/analytics";
+import { FUNNEL_STEPS, PRINT_FUNNEL_STEPS, type Analytics, type CampaignRow, type Counted } from "@/lib/analytics";
+import type { PrintSales } from "@/lib/print-stats";
 import { coverThumbSrc } from "@/lib/covers";
 import type { OrderPeriod } from "@/lib/sales";
 
@@ -201,6 +202,9 @@ export default function AnalyticsView({ data, products, period, from, to, view }
 
 // ---------------------------------------------------------------- sections
 
+/** "12 printed (3 paid online, 9 COD)". */
+const printedText = (s: Pick<PrintSales, "prepaid" | "cod">) => `${s.prepaid + s.cod} printed (${s.prepaid} paid online, ${s.cod} COD)`;
+
 type Href = (change: { period?: OrderPeriod; view?: AnalyticsSection }) => string;
 
 function SummarySection({ data, href }: { data: Analytics; href: Href }) {
@@ -208,16 +212,21 @@ function SummarySection({ data, href }: { data: Analytics; href: Href }) {
   const t = data.traffic;
   const visits = t.funnel[0] ?? 0;
   const paidVisits = t.funnel[t.funnel.length - 1] ?? 0;
-  const adPaid = data.ads.fromAds.paid;
-  const allPaid = adPaid + data.ads.other.paid;
-  const bestHour = [...data.hours].sort((a, b) => b.paid - a.paid)[0];
+  const pr = data.print.stats;
+  const printedOrders = pr.prepaid.count + pr.cod.count;
+  const adPrint = data.ads.print.fromAds;
+  const adPaid = data.ads.fromAds.paid + adPrint.prepaid + adPrint.cod;
+  const allPaid = adPaid + data.ads.other.paid + data.ads.print.other.prepaid + data.ads.print.other.cod;
+  const sold = (h: { paid: number; printed: number }) => h.paid + h.printed;
+  const bestHour = [...data.hours].sort((a, b) => sold(b) - sold(a))[0];
   const tiles: Array<{ view: AnalyticsSection; value: string; text: string }> = [
-    { view: "funnel", value: t.ready && visits ? pct(paidVisits / visits) : "—", text: t.ready && visits ? `of ${visits.toLocaleString("en-IN")} visits ended in a payment` : "visit tracking collecting data" },
-    { view: "ads", value: allPaid ? pct(adPaid / allPaid) : "—", text: `of sales came from a Meta ad click (${inr(data.ads.fromAds.revenue)})` },
+    { view: "funnel", value: t.ready && visits ? pct((paidVisits + t.printOnlyVisits) / visits) : "—", text: t.ready && visits ? `of ${visits.toLocaleString("en-IN")} visits bought an e-book or ordered a printed one` : "visit tracking collecting data" },
+    { view: "ads", value: allPaid ? pct(adPaid / allPaid) : "—", text: `of orders came from a Meta ad click (${inr(data.ads.fromAds.revenue + adPrint.received)} received)` },
     { view: "lost", value: inr(data.lost.stillLostValue), text: `still unpaid · ${data.lost.recovered} of ${data.lost.sales} lost sales came back` },
     { view: "books", value: String(data.books.filter((b) => b.paid > 0).length), text: data.books[0] ? `books sold · top earner ${inr(data.books[0].revenue)}` : "books sold" },
+    { view: "printed", value: String(printedOrders), text: `printed orders · ${inr(pr.received)} received, ${inr(pr.cod.open)} COD to come` },
     { view: "customers", value: String(data.customers.buyers), text: `buyers · ${data.customers.repeatBuyers} bought again` },
-    { view: "timing", value: bestHour && bestHour.paid ? hourLabel(bestHour.hour) : "—", text: bestHour && bestHour.paid ? `busiest hour (${bestHour.paid} sales)` : "no sales yet" },
+    { view: "timing", value: bestHour && sold(bestHour) ? hourLabel(bestHour.hour) : "—", text: bestHour && sold(bestHour) ? `busiest hour (${sold(bestHour)} orders)` : "no sales yet" },
     { view: "whatsapp", value: String(data.whatsapp.sent), text: data.whatsapp.refused ? `messages sent · ${data.whatsapp.refused} refused` : "messages sent · none refused" },
   ];
 
@@ -241,29 +250,34 @@ function SummarySection({ data, href }: { data: Analytics; href: Href }) {
       )}
 
       <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
-        <KpiCard label="Revenue" value={inr(m.revenue)} icon={IndianRupee} tone="green" foot={<Trend value={m.revenueChange} />} />
-        <KpiCard label="Paid orders" value={String(m.paid)} icon={BadgeCheck} tone="blue" foot={<Trend value={m.paidChange} />} />
-        <KpiCard label="Avg order" value={m.avgOrder === null ? "—" : inr(m.avgOrder)} icon={ShoppingBasket} tone="purple" foot={m.refunds ? `${m.refunds} refunded (−${inr(m.refundedAmount)})` : "Per paid order"} />
-        <KpiCard label="Conversion" value={pct(m.conversion)} icon={Target} tone="orange" valueClass="text-orange-600" foot={`${m.paid} paid of ${m.tries} who tried`} />
+        <KpiCard label="Money received" value={inr(data.total.received)} icon={IndianRupee} tone="green" foot={<span className="space-y-0.5"><span className="block"><Trend value={data.total.receivedChange} /></span><span className="block">{inr(m.revenue)} e-books + {inr(pr.received)} printed</span></span>} />
+        <KpiCard label="E-book orders" value={String(m.paid)} icon={BadgeCheck} tone="blue" foot={<span className="space-y-0.5"><span className="block"><Trend value={m.paidChange} /></span><span className="block">{m.avgOrder === null ? "none paid" : `avg ${inr(m.avgOrder)}`}{m.refunds ? ` · ${m.refunds} refunded (−${inr(m.refundedAmount)})` : ""}</span></span>} />
+        <KpiCard label="Printed orders" value={String(printedOrders)} icon={Package} tone="purple" foot={`${pr.prepaid.count} paid online · ${pr.cod.count} COD`} />
+        <KpiCard label="E-book conversion" value={pct(m.conversion)} icon={Target} tone="orange" valueClass="text-orange-600" foot={`${m.paid} paid of ${m.tries} who tried`} />
       </div>
+      {pr.cod.open > 0 && (
+        <p className="rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-900">
+          Not counted yet: <b>{inr(pr.cod.open)}</b> from cash-on-delivery orders. It becomes “received” when an order is marked Delivered on the Printed page.
+        </p>
+      )}
 
       <Card
-        title="Sales by day"
+        title="Money received by day"
         icon={IndianRupee}
-        note={`${inr(data.daily.reduce((s, d) => s + d.revenue, 0))} · ${data.daily.reduce((s, d) => s + d.paid, 0)} paid`}
-        about="Money received each day (after refunds). Tap or hover a bar for that day's sales and how many tried."
+        note={`${inr(data.daily.reduce((s, d) => s + d.revenue + d.printReceived, 0))} · ${data.daily.reduce((s, d) => s + d.paid, 0)} e-books, ${data.daily.reduce((s, d) => s + d.printed, 0)} printed`}
+        about="E-books and printed books together (after refunds). Cash on delivery counts on the day it is delivered. Tap or hover a bar for that day."
       >
         <ColumnChart
-          label="Revenue per day"
+          label="Money received per day"
           items={data.daily.map((d, i, list) => ({
             key: d.date,
-            value: d.revenue,
+            value: d.revenue + d.printReceived,
             axis: list.length <= 16 ? (i % 2 === (list.length - 1) % 2 ? dayLabel(d.date, { day: "numeric" }) : "") : i % 7 === (list.length - 1) % 7 ? dayLabel(d.date, { day: "numeric", month: "short" }) : "",
-            tip: [dayLabel(d.date, { weekday: "short", day: "numeric", month: "short" }), `${inr(d.revenue)} · ${d.paid} paid · ${d.tries} tried`],
-            row: [dayLabel(d.date, { weekday: "short", day: "numeric", month: "short" }), String(d.tries), String(d.paid), inr(d.revenue)],
+            tip: [dayLabel(d.date, { weekday: "short", day: "numeric", month: "short" }), `${inr(d.revenue + d.printReceived)} · ${d.paid} e-books · ${d.printed} printed`],
+            row: [dayLabel(d.date, { weekday: "short", day: "numeric", month: "short" }), String(d.tries), String(d.paid), String(d.printed), inr(d.revenue + d.printReceived)],
           }))}
-          max={inr(Math.max(0, ...data.daily.map((d) => d.revenue)))}
-          headers={["Day", "Tried", "Paid", "₹"]}
+          max={inr(Math.max(0, ...data.daily.map((d) => d.revenue + d.printReceived)))}
+          headers={["Day", "Tried e-book", "E-books", "Printed", "₹"]}
           newestFirst
         />
       </Card>
@@ -304,13 +318,20 @@ function FunnelSection({ data, title }: { data: Analytics; title: (id: number) =
   return (
     <>
       <Card
-        title="From visit to payment"
+        title="E-books: from visit to payment"
         icon={Filter}
         note={t.since ? `our own count from ${dayLabel(istDay(t.since), { day: "numeric", month: "short" })}` : undefined}
         about="Each bar is how many visits reached that step. The line between bars shows how many went on and how many left — the biggest red drop is where most buyers are lost."
       >
         <Funnel steps={t.funnel} />
+        {t.printVisits > 0 && (
+          <p className="mt-3 rounded-xl bg-blue-50 px-3 py-2 text-xs leading-snug text-blue-900">
+            Besides these, <b>{t.printVisits.toLocaleString("en-IN")}</b> visits ordered a <b>printed book</b> ({t.printOnlyVisits.toLocaleString("en-IN")} of them bought no e-book). Together{" "}
+            <b>{pct((t.funnel[t.funnel.length - 1] + t.printOnlyVisits) / t.funnel[0])}</b> of all visits ended in an order.
+          </p>
+        )}
       </Card>
+      <PrintedFunnel data={data} title={title} />
       {t.books.length > 0 && (
         <Card
           title="Funnel per book"
@@ -347,6 +368,41 @@ function FunnelSection({ data, title }: { data: Analytics; title: (id: number) =
   );
 }
 
+/** Printed path: book page → printed checkout → order. Recorded since 27 Dec 2026 (migration 024). */
+function PrintedFunnel({ data, title }: { data: Analytics; title: (id: number) => string }) {
+  const f = data.traffic.printFunnel;
+  return (
+    <Card
+      title="Printed books: from book page to order"
+      icon={Package}
+      note={f.since ? `counted from ${dayLabel(istDay(f.since), { day: "numeric", month: "short" })}` : undefined}
+      about="Visits that saw a book page, opened the printed checkout (address form), sent an order, and were really placed (cash on delivery, or paid online)."
+    >
+      {f.steps.length === 0 || f.steps[0] === 0 ? (
+        <p className="text-sm text-brand-500">
+          {f.since ? "Nothing recorded in this period: this path is counted only from the date above." : "Starts with the first visitor who opens the printed checkout after this update. Older visits can't be counted, because the site didn't record that step."}
+        </p>
+      ) : (
+        <>
+          <Funnel steps={f.steps} labels={PRINT_FUNNEL_STEPS} of="book page visits" />
+          {f.books.length > 0 && (
+            <ul className="mt-4 divide-y divide-brand-50 border-t border-brand-50">
+              {f.books.slice(0, 8).map((b) => (
+                <li key={b.productId} className="py-2">
+                  <p className="font-deva line-clamp-2 text-sm font-bold leading-snug text-brand-900">{title(b.productId)}</p>
+                  <p className="mt-0.5 text-xs text-brand-500">
+                    {b.steps[0]} saw the book · {b.steps[1]} opened the checkout · <b className="text-brand-700">{b.steps[3]} ordered</b> ({pct(b.steps[1] ? b.steps[3] / b.steps[1] : null)})
+                  </p>
+                </li>
+              ))}
+            </ul>
+          )}
+        </>
+      )}
+    </Card>
+  );
+}
+
 function AdsSection({ data }: { data: Analytics }) {
   const t = data.traffic;
   return (
@@ -355,11 +411,14 @@ function AdsSection({ data }: { data: Analytics }) {
         title="Meta ad clicks vs other visitors"
         icon={Megaphone}
         note={`from ${dayLabel(data.ads.since.slice(0, 10), { day: "numeric", month: "short" })}`}
-        about="Sales split by whether the buyer arrived from a Meta ad (Meta's ad-click marker was in their browser). Shows how much of the money the ads bring."
+        about="Orders split by whether the buyer arrived from a Meta ad. Printed money is what has been received; cash on delivery still to come is shown apart."
       >
         <div className="grid grid-cols-2 gap-2 sm:gap-3">
-          <Stat label="From an ad click" value={inr(data.ads.fromAds.revenue)} sub={`${data.ads.fromAds.paid} paid of ${data.ads.fromAds.tries} who tried · ${pct(rate({ sales: data.ads.fromAds.tries, recovered: data.ads.fromAds.paid }))}`} tone="blue" />
-          <Stat label="Other visitors" value={inr(data.ads.other.revenue)} sub={`${data.ads.other.paid} paid of ${data.ads.other.tries} who tried · ${pct(rate({ sales: data.ads.other.tries, recovered: data.ads.other.paid }))}`} />
+          <Stat label="E-books · from an ad click" value={inr(data.ads.fromAds.revenue)} sub={`${data.ads.fromAds.paid} paid of ${data.ads.fromAds.tries} who tried · ${pct(rate({ sales: data.ads.fromAds.tries, recovered: data.ads.fromAds.paid }))}`} tone="blue" />
+          <Stat label="E-books · other visitors" value={inr(data.ads.other.revenue)} sub={`${data.ads.other.paid} paid of ${data.ads.other.tries} who tried · ${pct(rate({ sales: data.ads.other.tries, recovered: data.ads.other.paid }))}`} />
+          {([["Printed · from an ad click", data.ads.print.fromAds, "blue"], ["Printed · other visitors", data.ads.print.other, "neutral"]] as const).map(([label, x, tone]) => (
+            <Stat key={label} label={label} value={`${x.prepaid + x.cod} orders`} sub={`${x.prepaid} paid online, ${x.cod} COD · ${inr(x.received)} received${x.due ? ` · ${inr(x.due)} COD to come` : ""}`} tone={tone} />
+          ))}
         </div>
       </Card>
 
@@ -367,7 +426,7 @@ function AdsSection({ data }: { data: Analytics }) {
         title="Campaigns"
         icon={Target}
         note="which link brought each visit and sale"
-        about="Visits, Buy taps and sales for each campaign (from the ad link's campaign tag). Type a campaign's total spend from Ads Manager to see how many rupees it earns per rupee spent."
+        about="Visits, e-book sales and printed orders for each campaign (from the ad link's campaign tag), best seller first. Type a campaign's total spend from Ads Manager to see how many rupees it earns per rupee spent."
       >
         {!t.ready ? (
           <TrackingNotReady inline />
@@ -400,10 +459,10 @@ function AdsSection({ data }: { data: Analytics }) {
       </Card>
 
       {t.ready && t.ads.length > 0 && (
-        <Card title="By ad" icon={Megaphone} about="Each tagged ad: the bar is its visits, the dark part its sales. Pause ads with many visits and no sales; give more budget to the ones that sell.">
+        <Card title="By ad" icon={Megaphone} about="Each tagged ad: the bar is its visits, the dark part its orders (e-books + printed). Pause ads with many visits and no orders; give more budget to the ones that sell.">
           <BarList
-            items={t.ads.map((a) => ({ label: `${a.ad} · ${a.label}`, value: a.visits, fill: a.sales, right: `${inr(a.revenue)} · ${a.sales}/${a.visits}` }))}
-            fillLegend="₹ revenue · sales/visits · bar = visits, dark part = sales"
+            items={t.ads.map((a) => ({ label: `${a.ad} · ${a.label}`, value: a.visits, fill: a.sales + a.print.prepaid + a.print.cod, right: `${inr(a.revenue + a.print.received)}${a.print.due ? ` + ${inr(a.print.due)} COD` : ""} · ${a.sales} e-book, ${a.print.prepaid + a.print.cod} printed` }))}
+            fillLegend="₹ received + COD still to come · bar = visits, dark part = orders"
           />
         </Card>
       )}
@@ -415,7 +474,7 @@ function LostSection({ data }: { data: Analytics }) {
   return (
     <>
       <Card
-        title="Lost sales & who came back"
+        title="E-books: lost sales & who came back"
         icon={RotateCcw}
         about="A lost sale is a buyer who tried to buy a book in this period but didn't pay (one buyer + one book counts once, however many times they tried). “Came back” = paid for that book later."
       >
@@ -426,6 +485,19 @@ function LostSection({ data }: { data: Analytics }) {
           <Stat label="Time to come back" value={data.lost.medianMinutesBack === null ? "—" : minutes(data.lost.medianMinutesBack)} sub={data.lost.otherBook ? `${data.lost.otherBook} bought another book instead` : "typical (median)"} />
         </div>
       </Card>
+
+      {data.lost.print.sales > 0 && (
+        <Card title="Printed books: online payment not finished" icon={Package} about="Buyers who filled in their address and opened online payment for a printed book but didn't pay. Their name and number are on the Printed page, so the team can call. No automatic reminder is sent for these.">
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 sm:gap-3">
+            <Stat label="Not finished" value={String(data.lost.print.sales)} sub={`${inr(data.lost.print.value)} not paid`} tone="red" />
+            <Stat label="Ordered later" value={String(data.lost.print.orderedLater)} sub="same book, online or COD" tone="green" />
+            <Stat label="Still to win back" value={String(data.lost.print.sales - data.lost.print.orderedLater)} sub="worth a call" tone="amber" />
+          </div>
+          <Link href="/dashboard/print-orders?tab=pending_payment" className="mt-4 inline-flex items-center gap-1 text-sm font-bold text-brand-teal">
+            See who they are <ArrowRight className="h-4 w-4" aria-hidden="true" />
+          </Link>
+        </Card>
+      )}
 
       <div className="grid gap-5 sm:gap-6 lg:grid-cols-2">
         <Card title="How they dropped off" icon={AlertTriangle} about="Where the unpaid tries stopped, and how many of each came back and paid later.">
@@ -496,18 +568,25 @@ function LostSection({ data }: { data: Analytics }) {
 }
 
 function BooksSection({ data, title, byId }: { data: Analytics; title: (id: number) => string; byId: Map<number, AdminProduct> }) {
-  if (data.books.length === 0) return <Empty text="No orders in this period." />;
+  const printed = new Map(data.print.books.map((b) => [b.productId, b]));
+  // E-books first (by e-book money), then books that were only ordered printed.
+  const rows = [
+    ...data.books,
+    ...data.print.books.filter((p) => p.prepaid.count + p.cod.count > 0 && !data.books.some((b) => b.productId === p.productId)).map((p) => ({ productId: p.productId, tries: 0, paid: 0, revenue: 0, conversion: null, lowConversion: false })),
+  ].sort((a, b) => b.revenue + (printed.get(b.productId)?.received ?? 0) - (a.revenue + (printed.get(a.productId)?.received ?? 0)));
+  if (rows.length === 0) return <Empty text="No orders in this period." />;
   return (
     <>
       <Card
         title="Books by revenue"
         icon={BookOpen}
         note="highest earner first"
-        about="For each book: how many people tried to buy it, how many paid, and the money it made. A red “few complete” book has many tries but few payments — check its price, cover and description."
+        about="For each book: how many people tried to buy the e-book and paid, its printed orders, and the money received from both. A red “few complete” book has many tries but few payments — check its price, cover and description."
       >
         <ol className="divide-y divide-brand-50">
-          {data.books.slice(0, 15).map((b) => {
+          {rows.slice(0, 15).map((b) => {
             const p = byId.get(b.productId);
+            const pr = printed.get(b.productId);
             const cover = p?.cover_image_mr || p?.cover_image;
             return (
               <li key={b.productId} className="flex items-center gap-3 py-2.5">
@@ -520,27 +599,35 @@ function BooksSection({ data, title, byId }: { data: Analytics; title: (id: numb
                 <div className="min-w-0 flex-1">
                   <p className="font-deva line-clamp-2 text-sm font-bold leading-snug text-brand-900">{title(b.productId)}</p>
                   <p className="mt-0.5 text-xs text-brand-500">
-                    {b.paid} paid of {b.tries} tried · <b className={b.lowConversion ? "text-danger-600" : "text-brand-700"}>{pct(b.conversion)}</b>
+                    E-book: {b.paid} paid of {b.tries} tried · <b className={b.lowConversion ? "text-danger-600" : "text-brand-700"}>{pct(b.conversion)}</b>
                     {b.lowConversion && <span className="ml-1 inline-flex items-center gap-0.5 font-semibold text-danger-600"><AlertTriangle className="h-3 w-3" aria-hidden="true" /> few complete</span>}
                   </p>
+                  {pr && pr.prepaid.count + pr.cod.count > 0 && (
+                    <p className="mt-0.5 text-xs text-brand-500">
+                      Printed: <b className="text-brand-700">{pr.prepaid.count + pr.cod.count} orders</b> · {pr.prepaid.count} paid online, {pr.cod.count} COD
+                    </p>
+                  )}
                 </div>
-                <span className="shrink-0 text-sm font-extrabold tabular-nums text-brand-900">{inr(b.revenue)}</span>
+                <span className="shrink-0 text-right">
+                  <span className="block text-sm font-extrabold tabular-nums text-brand-900">{inr(b.revenue + (pr?.received ?? 0))}</span>
+                  {pr && pr.cod.open > 0 && <span className="block text-[11px] font-semibold tabular-nums text-amber-700">+ {inr(pr.cod.open)} COD</span>}
+                </span>
               </li>
             );
           })}
         </ol>
-        {data.books.length > 15 && <p className="mt-2 text-xs text-brand-500">Top 15 of {data.books.length} books shown.</p>}
+        {rows.length > 15 && <p className="mt-2 text-xs text-brand-500">Top 15 of {rows.length} books shown.</p>}
       </Card>
 
       <div className="grid gap-5 sm:gap-6 lg:grid-cols-2">
-        <Card title="Paid orders by language" icon={BookOpen} about="Which language edition people buy — the number of paid orders and the money from each.">
+        <Card title="E-books by language" icon={BookOpen} about="Which language edition people buy — the number of paid orders and the money from each.">
           {data.languages.length ? (
             <BarList items={data.languages.map((l) => ({ label: LANGUAGE[l.locale] ?? l.locale, value: l.paid, right: `${l.paid} · ${inr(l.revenue)}` }))} deva />
           ) : (
             <p className="text-sm text-brand-500">No paid orders yet.</p>
           )}
         </Card>
-        <Card title="Single books vs combos" icon={ShoppingBasket} about="Paid orders and money from single books compared with combo packs.">
+        <Card title="Single e-books vs combos" icon={ShoppingBasket} about="Paid e-book orders and money from single books compared with combo packs.">
           <BarList
             items={[
               { label: "Single books", value: data.kinds.single.paid, right: `${data.kinds.single.paid} · ${inr(data.kinds.single.revenue)}` },
@@ -637,7 +724,7 @@ function PrintedSection({ data, title }: { data: Analytics; title: (id: number) 
 function CustomersSection({ data, title }: { data: Analytics; title: (id: number) => string }) {
   return (
     <>
-      <Card title="Buyers" icon={Users} about="People who paid in this period (counted by WhatsApp number): first-time buyers and those who have bought more than once.">
+      <Card title="E-book buyers" icon={Users} about="People who paid in this period (counted by WhatsApp number): first-time buyers and those who have bought more than once.">
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3">
           <Stat label="Buyers" value={String(data.customers.buyers)} sub="paid in this period" />
           <Stat label="New buyers" value={String(data.customers.newBuyers)} sub="first purchase" tone="green" />
@@ -645,6 +732,16 @@ function CustomersSection({ data, title }: { data: Analytics; title: (id: number
           <Stat label="Books per buyer" value={data.customers.booksPerBuyer === null ? "—" : data.customers.booksPerBuyer.toFixed(2)} sub="in this period" />
         </div>
       </Card>
+      {data.customers.print.buyers > 0 && (
+        <Card title="Printed book buyers" icon={Package} about="People who ordered a printed book in this period (counted by mobile number), and how many of them have also bought an e-book at any time.">
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3">
+            <Stat label="Printed buyers" value={String(data.customers.print.buyers)} sub="ordered in this period" />
+            <Stat label="Also bought an e-book" value={String(data.customers.print.alsoEbook)} sub={pct(data.customers.print.alsoEbook / data.customers.print.buyers)} tone="blue" />
+            <Stat label="Printed only" value={String(data.customers.print.onlyPrinted)} sub="never bought an e-book" tone="green" />
+            <Stat label="Ordered 2+ times" value={String(data.customers.print.repeat)} sub="printed orders, ever" tone="amber" />
+          </div>
+        </Card>
+      )}
       <div className="grid gap-5 sm:gap-6 lg:grid-cols-2">
         <Card title="Second-book chance" icon={Target} about="Buyers (all time) who own only one book — the people most likely to buy a second book or a combo if offered.">
           <p className="text-sm text-brand-700">
@@ -674,32 +771,32 @@ function CustomersSection({ data, title }: { data: Analytics; title: (id: number
 function TimingSection({ data }: { data: Analytics }) {
   return (
     <div className="grid gap-5 sm:gap-6 lg:grid-cols-[2fr_1fr]">
-      <Card title="By hour of the day" icon={Clock} note="India time" about="Paid orders by the hour Buy was tapped. Tall bars are the best hours to run or boost ads.">
+      <Card title="By hour of the day" icon={Clock} note="India time" about="E-books paid and printed books ordered, by hour. Tall bars are the best hours to run or boost ads.">
         <ColumnChart
-          label="Paid orders per hour"
+          label="Orders per hour"
           items={data.hours.map((h) => ({
             key: String(h.hour),
-            value: h.paid,
+            value: h.paid + h.printed,
             axis: h.hour % 3 === 0 ? hourLabel(h.hour) : "",
-            tip: [`${hourLabel(h.hour)}–${hourLabel((h.hour + 1) % 24)}`, `${h.paid} paid · ${h.tries} tried · ${h.failed} failed`],
-            row: [`${hourLabel(h.hour)}–${hourLabel((h.hour + 1) % 24)}`, String(h.tries), String(h.paid), String(h.failed)],
+            tip: [`${hourLabel(h.hour)}–${hourLabel((h.hour + 1) % 24)}`, `${h.paid} e-books · ${h.printed} printed`],
+            row: [`${hourLabel(h.hour)}–${hourLabel((h.hour + 1) % 24)}`, String(h.tries), String(h.failed), String(h.paid), String(h.printed)],
           }))}
-          max={String(Math.max(0, ...data.hours.map((h) => h.paid)))}
-          headers={["Hour", "Tried", "Paid", "Failed"]}
+          max={String(Math.max(0, ...data.hours.map((h) => h.paid + h.printed)))}
+          headers={["Hour", "Tried e-book", "Failed", "E-books", "Printed"]}
         />
       </Card>
-      <Card title="By day of the week" icon={CalendarClock} about="Paid orders by weekday.">
+      <Card title="By day of the week" icon={CalendarClock} about="E-books paid and printed books ordered, by weekday.">
         <ColumnChart
-          label="Paid orders per weekday"
+          label="Orders per weekday"
           items={data.weekdays.map((d) => ({
             key: String(d.day),
-            value: d.paid,
+            value: d.paid + d.printed,
             axis: WEEKDAYS[d.day],
-            tip: [WEEKDAYS[d.day], `${d.paid} paid · ${d.tries} tried`],
-            row: [WEEKDAYS[d.day], String(d.tries), String(d.paid)],
+            tip: [WEEKDAYS[d.day], `${d.paid} e-books · ${d.printed} printed`],
+            row: [WEEKDAYS[d.day], String(d.tries), String(d.paid), String(d.printed)],
           }))}
-          max={String(Math.max(0, ...data.weekdays.map((d) => d.paid)))}
-          headers={["Day", "Tried", "Paid"]}
+          max={String(Math.max(0, ...data.weekdays.map((d) => d.paid + d.printed)))}
+          headers={["Day", "Tried e-book", "E-books", "Printed"]}
         />
       </Card>
     </div>
@@ -713,7 +810,7 @@ function WhatsAppSection({ data }: { data: Analytics }) {
       title="Messages"
       icon={MessageCircle}
       note={`recorded from ${dayLabel(w.since.slice(0, 10), { day: "numeric", month: "short" })}`}
-      about="Book PDFs sent after payment and payment reminders, and how many WhatsApp (Interakt) refused. Many refusals at once usually means the Interakt wallet is empty."
+      about="Book PDFs sent after payment, payment reminders and messages to printed-book buyers, and how many WhatsApp (Interakt) refused. Many refusals at once usually means the Interakt wallet is empty."
     >
       {w.refusingNow && (
         <p className="mb-3 flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm font-semibold text-red-800">
@@ -729,6 +826,8 @@ function WhatsAppSection({ data }: { data: Analytics }) {
         <Stat label="Book PDFs" value={String(w.pdf.sent)} sub={`${w.paidWithPdf} of ${w.paid} paid got one`} />
         <Stat label="Reminders" value={String(w.reminders.sent)} sub={w.reminders.refused ? `${w.reminders.refused} refused` : "payment reminders"} />
         <Stat label="Downloaded" value={pct(w.paid ? w.downloaded / w.paid : null)} sub={`${w.downloaded} of ${w.paid} paid`} />
+        <Stat label="Printed: confirmed" value={String(w.print.confirm.sent)} sub={w.print.confirm.refused ? `${w.print.confirm.refused} refused` : "order received messages"} />
+        <Stat label="Printed: dispatched" value={String(w.print.dispatch.sent)} sub={w.print.dispatch.refused ? `${w.print.dispatch.refused} refused` : "sent when marked Shipped"} />
       </div>
       <Link href="/dashboard/whatsapp" className="mt-4 inline-flex items-center gap-1 text-sm font-bold text-brand-teal">
         Every message, and send refused ones again <ArrowRight className="h-4 w-4" aria-hidden="true" />
@@ -753,7 +852,7 @@ function TrackingNotReady({ inline = false }: { inline?: boolean }) {
 }
 
 /** Funnel steps as bars (width = share of all visits) with the drop-off between steps. */
-function Funnel({ steps }: { steps: number[] }) {
+function Funnel({ steps, labels = FUNNEL_STEPS, of = "visits" }: { steps: number[]; labels?: readonly string[]; of?: string }) {
   const top = Math.max(1, steps[0]);
   return (
     <ol className="space-y-1">
@@ -761,17 +860,17 @@ function Funnel({ steps }: { steps: number[] }) {
         const prev = i ? steps[i - 1] : null;
         const goOn = prev ? n / prev : null;
         return (
-          <li key={FUNNEL_STEPS[i]}>
+          <li key={labels[i]}>
             {prev !== null && (
               <p className={`py-0.5 pl-3 text-[11px] font-semibold ${goOn !== null && goOn <= 0.3 ? "text-danger-600" : "text-brand-400"}`}>
                 ↓ {pct(goOn)} go on · {(prev - n).toLocaleString("en-IN")} left here
               </p>
             )}
             <div className="flex items-baseline justify-between gap-3 text-sm">
-              <span className="min-w-0 font-semibold text-brand-800">{FUNNEL_STEPS[i]}</span>
+              <span className="min-w-0 font-semibold text-brand-800">{labels[i]}</span>
               <span className="shrink-0 text-xs font-bold tabular-nums text-brand-700">
                 {n.toLocaleString("en-IN")}
-                {i > 0 && <span className="font-normal text-brand-400"> · {pct(n / top)} of visits</span>}
+                {i > 0 && <span className="font-normal text-brand-400"> · {pct(n / top)} of {of}</span>}
               </span>
             </div>
             <div className="mt-1 h-3 overflow-hidden rounded-full bg-brand-50">
@@ -792,19 +891,23 @@ function CampaignItem({ c }: { c: CampaignRow }) {
           <p className="break-words text-sm font-bold leading-snug text-brand-900">{c.label}</p>
           <p className="mt-0.5 text-xs leading-relaxed text-brand-500">
             {c.tagged && <span className="mr-1 rounded bg-brand-50 px-1.5 py-0.5 font-semibold text-brand-600">{c.source}</span>}
-            {c.visits} visits · {c.buyTaps} tapped Buy · {c.sales} sale{c.sales === 1 ? "" : "s"} · <b className="text-brand-700">{pct(c.conversion)}</b> of visits paid
+            {c.visits} visits · <b className="text-brand-800">{c.sales} e-book{c.sales === 1 ? "" : "s"}</b> · <b className="text-brand-800">{printedText(c.print)}</b> · {pct(c.conversion)} of visits ordered
           </p>
         </div>
-        <span className="shrink-0 text-sm font-extrabold tabular-nums text-brand-900">{inr(c.revenue)}</span>
+        <span className="shrink-0 text-right">
+          <span className="block text-sm font-extrabold tabular-nums text-brand-900">{inr(c.revenue + c.print.received)}</span>
+          {c.print.due > 0 && <span className="block text-[11px] font-semibold tabular-nums text-amber-700">+ {inr(c.print.due)} COD</span>}
+        </span>
       </div>
       {c.tagged && (
         <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
           <CampaignSpendInput campaign={c.label} spend={c.spend} />
           {c.roas !== null && (
             <span className={`text-xs font-bold ${c.roas >= 1 ? "text-green-700" : "text-danger-600"}`}>
-              {c.roas.toFixed(2)}× return · {inr(Math.round(c.allTimeRevenue))} all-time sales
+              {c.roas.toFixed(2)}× return · {inr(Math.round(c.allTimeRevenue))} received, all time
             </span>
           )}
+          {c.spend ? c.allTimeDue > 0 && <span className="text-xs text-amber-700">up to {((c.allTimeRevenue + c.allTimeDue) / c.spend).toFixed(2)}× if every COD order is delivered</span> : null}
         </div>
       )}
     </li>

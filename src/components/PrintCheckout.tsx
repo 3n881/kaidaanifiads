@@ -13,7 +13,7 @@ import { useLanguage } from "./LanguageProvider";
 import { SITE } from "@/data/catalog";
 import { loadRazorpayScript, openRazorpay, razorpayDescription, type RazorpaySuccess } from "@/lib/razorpay-client";
 import { pixelProduct, trackPixel } from "@/lib/meta-pixel";
-import { visitForCheckout } from "@/lib/visit-tracking";
+import { trackVisit, visitForCheckout } from "@/lib/visit-tracking";
 
 const ADDRESS_KEY = "kaf-print-address";
 
@@ -53,6 +53,9 @@ export default function PrintCheckout({ product: source }: { product: Product })
   // An online order already created for this address: pressing again reopens its Razorpay window
   // instead of making a new order each time.
   const pending = useRef<{ key: string; data: OrderAnswer } | null>(null);
+
+  // Printed funnel: this visit opened the printed checkout (Analytics → Funnel, migration 024).
+  useEffect(() => trackVisit("print_open", source.id), [source.id]);
 
   // The pinned order bar (phones): lifts the WhatsApp / back-to-top buttons above it, as on book pages.
   useEffect(() => {

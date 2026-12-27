@@ -3,7 +3,7 @@ import "server-only";
 // Server side of the first-party visit funnel (migration 016): checks what the
 // browser sends (src/lib/visit-tracking.ts) before it is stored.
 
-export const VISIT_EVENTS = ["visit", "book_view", "buy_tap", "details", "razorpay_open"] as const;
+export const VISIT_EVENTS = ["visit", "book_view", "buy_tap", "details", "razorpay_open", "print_open"] as const;
 
 /** Missing table/column/function (migration 016 not run yet): tracking is skipped, nothing breaks. */
 export const isMissingSchema = (code: string | undefined) =>
