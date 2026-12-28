@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import PolicyPage from "@/components/PolicyPage";
+import { SITE } from "@/data/catalog";
 
 export const metadata: Metadata = { title: "Data Deletion" };
 
@@ -12,13 +13,13 @@ export default function Page() {
         {
           heading: "1. What Data We Hold",
           body: [
-            "Every payment creates a transaction record. We store a name and WhatsApp number only when you choose to provide them after payment for WhatsApp delivery, My Books access, or support.",
+            "Every order creates a record with your name, mobile / WhatsApp number and what you bought. Printed book orders also hold your delivery address. If you asked for a call about legal advice, we hold the details you entered in that form.",
           ],
         },
         {
           heading: "2. How to Request Deletion",
           body: [
-            "Email us at support@kaydyachaanifaydyach.com with your payment reference, or message us from the WhatsApp number you provided, using the subject ‘Data Deletion Request’. We will verify the request and delete eligible personal data within 30 days.",
+            `Email us at ${SITE.email} with your payment reference, or message us from the WhatsApp number you provided, using the subject ‘Data Deletion Request’. We will verify the request and delete eligible personal data within 30 days.`,
           ],
         },
         {

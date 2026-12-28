@@ -313,10 +313,13 @@ export const SITE = {
   supportPhone: "+91 7218680695",
   contactPhone: "+91 83780 89292",
   whatsapp: "+91 83780 89292",
-  email: "support@kaydyachaanifaydyach.com",
-  address: "Floor No. 3, Amit Court Building, Civil Court, Shivaji Nagar, पुणे, महाराष्ट्र 411004",
-  proprietor: "Shrutika Gochade",
-  udyam: "UDYAM-MH-26-1024122",
+  email: "lexiverrse@gmail.com",
+  address: "Shop No. 28, Phuge Prima, Sanvidhan Chauk, Bhosari, Pune, Maharashtra 411021, India",
+  /** The company that owns and runs the store (client, 28 Dec 2026) — must match the Razorpay account. */
+  company: "LEXIVERRSE PRIVATE LIMITED",
+  /** Company number (CIN) and GSTIN: shown on About + every policy page once filled in. */
+  cin: "",
+  gstin: "",
   instagram: "https://www.instagram.com/kaydyach_aani_faydyach/",
   stats: { readers: "1000+", rating: "4.8/5", trust: "10,000+" },
   popularTags: ["वारसा हक्क", "शेतकरी कायदा", "घर खरेदी"],

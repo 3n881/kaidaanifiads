@@ -153,10 +153,10 @@ export default function Footer() {
         {/* Copyright + business details + legal links */}
         <div className="mt-8 flex flex-col items-center justify-between gap-6 border-t border-white/10 pt-8 md:flex-row">
           <div className="flex flex-col items-center gap-2 md:items-start">
-            <p className="text-sm opacity-60">© 2026 Kaydyacha Ani Faydyach. All rights reserved.</p>
+            <p className="text-sm opacity-60">© 2026 {SITE.company}. All rights reserved.</p>
             <div className="mt-4 flex items-center gap-2 rounded-full border border-white/10 bg-white/5 px-3.5 py-1.5 backdrop-blur-sm transition-colors hover:border-brand-gold/30">
               <p className="text-center text-[10px] font-bold uppercase tracking-widest text-gray-300 md:text-xs">
-                Kaydyacha Ani Faydyacha | Proprietor: {SITE.proprietor} | Udyam: {SITE.udyam}
+                {SITE.company} | Brand: Kaydyacha Ani Faydyacha
               </p>
             </div>
           </div>
@@ -174,15 +174,15 @@ export default function Footer() {
           <div className="mx-auto max-w-4xl space-y-3 text-[10px] font-medium leading-relaxed text-gray-300 opacity-90 md:text-xs">
             <p>
               <strong>DISCLAIMER:</strong> The information provided on this website and in our
-              digital products is for educational and informational purposes only. It does not
+              books is for educational and informational purposes only. It does not
               constitute legal advice or professional legal services. No attorney-client
               relationship is created by your use of this site. Please consult with a qualified
               advocate for advice on your specific legal issues.
             </p>
             <p className="font-deva font-light">
               <Tr
-                mr="अस्वीकरण: या वेबसाइटवर आणि आमच्या डिजिटल उत्पादनांमध्ये दिलेली माहिती केवळ शैक्षणिक आणि माहितीच्या उद्देशाने आहे. हा कायदेशीर सल्ला किंवा व्यावसायिक कायदेशीर सेवा नाही. विशिष्ट कायदेशीर समस्येसाठी पात्र वकिलाचा सल्ला घ्या."
-                hi="अस्वीकरण: इस वेबसाइट और हमारे डिजिटल उत्पादों में दी गई जानकारी केवल शैक्षणिक और जानकारी के उद्देश्य से है। यह कानूनी सलाह या पेशेवर कानूनी सेवा नहीं है। किसी विशेष कानूनी समस्या के लिए योग्य वकील की सलाह लें।"
+                mr="अस्वीकरण: या वेबसाइटवर आणि आमच्या पुस्तकांमध्ये दिलेली माहिती केवळ शैक्षणिक आणि माहितीच्या उद्देशाने आहे. हा कायदेशीर सल्ला किंवा व्यावसायिक कायदेशीर सेवा नाही. विशिष्ट कायदेशीर समस्येसाठी पात्र वकिलाचा सल्ला घ्या."
+                hi="अस्वीकरण: इस वेबसाइट और हमारी किताबों में दी गई जानकारी केवल शैक्षणिक और जानकारी के उद्देश्य से है। यह कानूनी सलाह या पेशेवर कानूनी सेवा नहीं है। किसी विशेष कानूनी समस्या के लिए योग्य वकील की सलाह लें।"
                 en=""
               />
             </p>

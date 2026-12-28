@@ -12,12 +12,13 @@ const HOST = new URL(SITE_URL).host;
 
 // Shown on every policy page (payment providers check for these details).
 const BUSINESS: Array<[string, string]> = [
-  ["Registered Enterprise Name", "KAYDYACHA ANI FAYDYACHA"],
-  ["Udyam Registration No.", SITE.udyam],
-  ["Proprietor / Owner", SITE.proprietor],
+  ["Registered Company Name", SITE.company],
+  ["Company Type", "Private Limited Company (India)"],
+  ...(SITE.cin ? ([["CIN", SITE.cin]] as Array<[string, string]>) : []),
+  ...(SITE.gstin ? ([["GSTIN", SITE.gstin]] as Array<[string, string]>) : []),
   ["Brand", "कायद्याचं आणि फायद्याचं (Kaydyach ani Faydyach)"],
   ["Website", `https://${HOST}`],
-  ["Business Type", "Digital Goods — Educational Ebooks (PDF only, no physical goods)"],
+  ["Business Type", "Educational law books — ebooks (PDF) and printed books"],
   ["Address", SITE.address],
 ];
 
@@ -49,9 +50,9 @@ export default function PolicyPage({
             </p>
             <p className="font-deva text-sm font-medium leading-relaxed text-gray-700 md:text-base">
               <Tr
-                mr={`हे डिजिटल प्लॅटफॉर्म Kaydyacha Ani Faydyacha द्वारे मालकीचे आणि चालवले जाते — “कायद्याचं आणि फायद्याचं” (${HOST}) या ब्रँड नावाखाली.`}
-                hi={`यह डिजिटल प्लेटफ़ॉर्म Kaydyacha Ani Faydyacha के स्वामित्व और संचालन में है — “कायद्याचं आणि फायद्याचं” (${HOST}) ब्रांड नाम के तहत।`}
-                en={`This platform is owned and operated by Kaydyacha Ani Faydyacha under the brand “Kaydyach ani Faydyach” (${HOST}).`}
+                mr={`हे डिजिटल प्लॅटफॉर्म ${SITE.company} द्वारे मालकीचे आणि चालवले जाते — “कायद्याचं आणि फायद्याचं” (${HOST}) या ब्रँड नावाखाली.`}
+                hi={`यह डिजिटल प्लेटफ़ॉर्म ${SITE.company} के स्वामित्व और संचालन में है — “कायद्याचं आणि फायद्याचं” (${HOST}) ब्रांड नाम के तहत।`}
+                en={`This platform is owned and operated by ${SITE.company} under the brand “Kaydyach ani Faydyach” (${HOST}).`}
               />
             </p>
           </div>
@@ -59,7 +60,7 @@ export default function PolicyPage({
 
         <div className="space-y-8 leading-relaxed text-gray-700">
           <p>
-            <strong>Last Updated: 08 August 2026</strong>
+            <strong>Last Updated: 28 December 2026</strong>
           </p>
 
           <div className="rounded-lg border border-gray-200 bg-gray-50 p-5 text-sm">
@@ -90,7 +91,9 @@ export default function PolicyPage({
             <h2 className="font-deva text-base font-bold text-brand-teal">
               <Tr mr="Contact / संपर्क" hi="Contact / संपर्क" en="Contact" />
             </h2>
-            <p className="mt-2">Email: {SITE.email}</p>
+            <p className="mt-2 font-semibold">{SITE.company}</p>
+            <p>{SITE.address}</p>
+            <p>Email: {SITE.email}</p>
             <p>Phone / WhatsApp: {SITE.contactPhone}</p>
           </section>
         </div>

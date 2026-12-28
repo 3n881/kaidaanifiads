@@ -10,21 +10,28 @@ export default function Page() {
       intro="This policy explains when an order can be cancelled."
       sections={[
         {
-          heading: "1. Instant Delivery",
+          heading: "1. Ebooks (PDF)",
           body: [
             "Our ebooks are delivered instantly after successful payment. Because delivery is immediate and digital, orders cannot be cancelled once the download link has been sent.",
           ],
         },
         {
-          heading: "2. Failed or Pending Payments",
+          heading: "2. Printed Books",
           body: [
-            "If a payment fails or remains pending, no order is created and no amount is captured. Any amount debited for a failed transaction is automatically reversed by your bank/gateway, typically within 5–7 business days.",
+            "You can cancel a printed book order free of charge until it is dispatched. Message us on WhatsApp or call us with your order number (it starts with P-). If you had paid online, the full amount is refunded to the original payment method within 5–7 business days.",
+            "Once the book has been dispatched, the order can no longer be cancelled. If it arrives damaged, wrong or incomplete, see our Refund Policy.",
           ],
         },
         {
-          heading: "3. Need Help?",
+          heading: "3. Failed or Pending Payments",
           body: [
-            "For any cancellation query, contact our support team on WhatsApp or email with your transaction details.",
+            "If a payment fails or remains pending, the order is not confirmed and no amount is captured. Any amount debited for a failed transaction is automatically reversed by your bank/gateway, typically within 5–7 business days.",
+          ],
+        },
+        {
+          heading: "4. Need Help?",
+          body: [
+            "For any cancellation query, contact our support team on WhatsApp or email with your order number or transaction details.",
           ],
         },
       ]}

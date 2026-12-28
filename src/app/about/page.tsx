@@ -20,13 +20,14 @@ const STATS: { value: string; label: Localized }[] = [
 ];
 
 const BUSINESS: Array<[string, string]> = [
-  ["Registered Enterprise Name", "KAYDYACHA ANI FAYDYACHA"],
-  ["Proprietor / Owner", SITE.proprietor],
+  ["Registered Company Name", SITE.company],
+  ["Company Type", "Private Limited Company (India)"],
+  ...(SITE.cin ? ([["CIN", SITE.cin]] as Array<[string, string]>) : []),
+  ...(SITE.gstin ? ([["GSTIN", SITE.gstin]] as Array<[string, string]>) : []),
   ["Brand Name", "कायद्याचं आणि फायद्याचं"],
-  ["Business Type", "Digital Goods — Educational Ebooks (PDF only)"],
-  ["Registration", `Udyam Registration (MSME) — ${SITE.udyam}`],
+  ["Business Type", "Educational law books — ebooks (PDF) and printed books"],
   ["Website", new URL(SITE_URL).host],
-  ["Operating Since", "2024"],
+  ["Brand Since", "2024"],
   ["Support Hours", "Mon – Sat, 9:00 AM – 6:00 PM IST"],
   ["Email", SITE.email],
   ["Phone", SITE.contactPhone],
@@ -142,13 +143,13 @@ export default function AboutPage() {
           <div className="mt-4 rounded-lg border border-brand-teal/20 bg-brand-teal/5 p-3 text-xs leading-relaxed text-gray-600">
             <p className="mb-1 font-semibold text-gray-800">Content Authorization / सामग्री अधिकृतता</p>
             <p>
-              All ebook content on this platform is authored by <b>Ajay Mane</b> and <b>{SITE.proprietor}</b>,
-              legal literacy authors and educators. They have authorized Kaydyacha Ani Faydyacha (Proprietor:{" "}
-              {SITE.proprietor}) to publish and distribute this educational content digitally under the brand
-              “कायद्याचं आणि फायद्याचं”.
+              All book content on this platform is authored by <b>Ajay Mane</b> and <b>Shrutika Gochade</b>,
+              legal literacy authors and educators. They have authorized <b>{SITE.company}</b> to publish and
+              distribute this educational content, digitally and in print, under the brand “कायद्याचं आणि
+              फायद्याचं”.
             </p>
             <p className="font-deva mt-2">
-              या प्लॅटफॉर्मवरील सर्व ई-बुक सामग्री <b>अजय माने</b> आणि <b>श्रुतिका गोचडे</b> यांनी लिहिलेली
+              या प्लॅटफॉर्मवरील सर्व पुस्तकांची सामग्री <b>अजय माने</b> आणि <b>श्रुतिका गोचडे</b> यांनी लिहिलेली
               आहे.
             </p>
           </div>

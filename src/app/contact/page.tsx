@@ -57,9 +57,9 @@ export default function ContactPage() {
             <div>
               <p className="font-deva text-lg text-gray-700">
                 <Tr
-                  mr="ई-बुक्सबद्दल प्रश्न आहेत किंवा ऑर्डर सपोर्ट हवे आहे? आम्ही मदत करायला तत्पर आहोत."
-                  hi="ई-बुक्स के बारे में सवाल हैं या ऑर्डर सपोर्ट चाहिए? हम मदद के लिए तैयार हैं।"
-                  en="Questions about our digital ebooks or need order support? We're here to help."
+                  mr="पुस्तकांबद्दल प्रश्न आहेत किंवा ऑर्डर सपोर्ट हवे आहे? आम्ही मदत करायला तत्पर आहोत."
+                  hi="किताबों के बारे में सवाल हैं या ऑर्डर सपोर्ट चाहिए? हम मदद के लिए तैयार हैं।"
+                  en="Questions about our books or need order support? We're here to help."
                 />
               </p>
             </div>
@@ -94,7 +94,7 @@ export default function ContactPage() {
               </Card>
               <Card icon={MapPin} title={{ mr: "कार्यालयाचा पत्ता", hi: "कार्यालय का पता", en: "Office address" }}>
                 <p className="font-deva text-gray-700">
-                  <strong>Kaydyacha Ani Faydyacha</strong>
+                  <strong>{SITE.company}</strong>
                   <br />
                   (Brand: कायद्याचं आणि फायद्याचं)
                   <br />
