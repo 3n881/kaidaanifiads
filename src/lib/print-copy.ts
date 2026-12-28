@@ -97,10 +97,21 @@ export const PRINT_COPY: Record<Locale, {
   // after ordering
   doneTitle: string;
   doneOnline: string;
-  doneCod: (total: number) => string;
+  /** Books without the automatic WhatsApp confirmation: the team contacts the buyer. */
+  doneCod: () => string;
   orderNo: string;
   shipTo: string;
   whatsappUpdate: string;
+  /** Order placed, clear enough that nobody orders again (owner, 28 Dec). */
+  arrives: string;
+  arrivesNote: string;
+  codCash: (total: number) => string;
+  paidOnline: (total: number) => string;
+  noRepeat: string;
+  whatsappConfirm: string;
+  alreadyTitle: string;
+  alreadyNote: (date: string) => string;
+  orderAnother: string;
   continueShopping: string;
   busy: string;
   payNotDone: string;
@@ -178,9 +189,18 @@ export const PRINT_COPY: Record<Locale, {
       state: "राज्य निवडा.",
       first: "लाल रंगातील माहिती तपासा.",
     },
-    doneTitle: "ऑर्डर मिळाली! ✅",
+    doneTitle: "अभिनंदन! तुमची ऑर्डर झाली 🎉",
+    arrives: "5 ते 7 दिवसांत",
+    arrivesNote: "पुस्तक तुमच्या घरी पोहोचेल",
+    codCash: (total) => `पुस्तक हातात आल्यावर ₹${total} रोख द्या`,
+    paidOnline: (total) => `₹${total} ऑनलाइन भरले, आता काहीही द्यायचे नाही`,
+    noRepeat: "ऑर्डर नोंदवली आहे. पुन्हा ऑर्डर करण्याची गरज नाही.",
+    whatsappConfirm: "ऑर्डरची माहिती तुमच्या WhatsApp वर पाठवत आहोत. पुस्तक पाठवल्यावरही तिथेच कळवू.",
+    alreadyTitle: "हे पुस्तक तुम्ही आधीच ऑर्डर केले आहे ✅",
+    alreadyNote: (date) => `तुमची ऑर्डर ${date} रोजी नोंदवली आहे. पुन्हा ऑर्डर करण्याची गरज नाही.`,
+    orderAnother: "अजून एक प्रत हवी आहे",
     doneOnline: "पेमेंट यशस्वी झाले. तुमचे छापील पुस्तक लवकरच पाठवले जाईल.",
-    doneCod: (total) => `तुमची ऑर्डर कन्फर्म करण्यासाठी आम्ही लवकरच कॉल किंवा मेसेज करू. पुस्तक हातात आल्यावर कुरिअरवाल्याला ₹${total} रोख द्या.`,
+    doneCod: () => `ऑर्डर कन्फर्म करण्यासाठी आम्ही लवकरच कॉल किंवा मेसेज करू.`,
     orderNo: "ऑर्डर नंबर",
     shipTo: "या पत्त्यावर पाठवले जाईल",
     whatsappUpdate: "पुस्तक पाठवल्यावर आम्ही WhatsApp वर कळवू.",
@@ -260,9 +280,18 @@ export const PRINT_COPY: Record<Locale, {
       state: "राज्य चुनें।",
       first: "लाल रंग वाली जानकारी जाँचें।",
     },
-    doneTitle: "ऑर्डर मिल गया! ✅",
+    doneTitle: "बधाई हो! आपका ऑर्डर हो गया 🎉",
+    arrives: "5 से 7 दिनों में",
+    arrivesNote: "किताब आपके घर पहुँचेगी",
+    codCash: (total) => `किताब हाथ में आने पर ₹${total} नकद दें`,
+    paidOnline: (total) => `₹${total} ऑनलाइन मिल गए, अब कुछ नहीं देना है`,
+    noRepeat: "ऑर्डर दर्ज हो गया है। दोबारा ऑर्डर करने की ज़रूरत नहीं।",
+    whatsappConfirm: "ऑर्डर की जानकारी आपके WhatsApp पर भेज रहे हैं। किताब भेजने पर भी वहीं बताएँगे।",
+    alreadyTitle: "यह किताब आप पहले ही ऑर्डर कर चुके हैं ✅",
+    alreadyNote: (date) => `आपका ऑर्डर ${date} को दर्ज हुआ है। दोबारा ऑर्डर करने की ज़रूरत नहीं।`,
+    orderAnother: "एक और प्रति चाहिए",
     doneOnline: "भुगतान सफल रहा। आपकी छपी किताब जल्द भेजी जाएगी।",
-    doneCod: (total) => `आपका ऑर्डर कन्फर्म करने के लिए हम जल्द ही कॉल या मैसेज करेंगे। किताब हाथ में आने पर कूरियर वाले को ₹${total} नकद दें।`,
+    doneCod: () => `ऑर्डर कन्फर्म करने के लिए हम जल्द ही कॉल या मैसेज करेंगे।`,
     orderNo: "ऑर्डर नंबर",
     shipTo: "इस पते पर भेजी जाएगी",
     whatsappUpdate: "किताब भेजने पर हम WhatsApp पर बताएँगे।",
@@ -342,9 +371,18 @@ export const PRINT_COPY: Record<Locale, {
       state: "Choose the state.",
       first: "Please check the fields in red.",
     },
-    doneTitle: "Order received! ✅",
+    doneTitle: "Congratulations! Your order is placed 🎉",
+    arrives: "In 5 to 7 days",
+    arrivesNote: "the book will reach your home",
+    codCash: (total) => `Pay ₹${total} in cash when the book arrives`,
+    paidOnline: (total) => `₹${total} paid online, nothing more to pay`,
+    noRepeat: "Your order is recorded. No need to order again.",
+    whatsappConfirm: "We are sending the order details to your WhatsApp. We'll message you there when it ships too.",
+    alreadyTitle: "You have already ordered this book ✅",
+    alreadyNote: (date) => `Your order was placed on ${date}. No need to order again.`,
+    orderAnother: "I want one more copy",
     doneOnline: "Payment successful. Your printed book will be shipped soon.",
-    doneCod: (total) => `We will call or message you soon to confirm your order. Pay ₹${total} in cash to the courier when the book arrives.`,
+    doneCod: () => `We will call or message you soon to confirm your order.`,
     orderNo: "Order number",
     shipTo: "Will be delivered to",
     whatsappUpdate: "We'll message you on WhatsApp when it ships.",

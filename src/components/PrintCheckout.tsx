@@ -17,6 +17,21 @@ import { trackVisit, visitForCheckout } from "@/lib/visit-tracking";
 
 const ADDRESS_KEY = "kaf-print-address";
 
+/** `at` = placed earlier on this device (shown when the buyer comes back); empty = just now. */
+type PlacedOrder = { orderNo: string; payment: PrintPayment; address: PrintAddress; at?: number };
+/** Printed orders placed on this device, by book: a buyer who returns sees "already ordered" (owner, 28 Dec). */
+const PLACED_KEY = "kaf-print-placed";
+const PLACED_DAYS = 10;
+function placedOrders(): Record<string, PlacedOrder> {
+  try {
+    const all = JSON.parse(window.localStorage.getItem(PLACED_KEY) || "{}") as Record<string, PlacedOrder> | null;
+    const since = Date.now() - PLACED_DAYS * 86_400_000;
+    return Object.fromEntries(Object.entries(all ?? {}).filter(([, o]) => o?.orderNo && o.address && (o.at ?? 0) > since));
+  } catch {
+    return {}; // private browsing / damaged value
+  }
+}
+
 type OrderAnswer = {
   orderNo?: string;
   orderId?: string;
@@ -53,7 +68,7 @@ export default function PrintCheckout({ product: source }: { product: Product })
   /** Which button is working. */
   const [sending, setSending] = useState<PrintPayment | null>(null);
   const [error, setError] = useState("");
-  const [done, setDone] = useState<{ orderNo: string; payment: PrintPayment; address: PrintAddress } | null>(null);
+  const [done, setDone] = useState<PlacedOrder | null>(null);
   const formRef = useRef<HTMLFormElement>(null);
   // An online order already created for this address: pressing again reopens its Razorpay window
   // instead of making a new order each time.
@@ -77,6 +92,9 @@ export default function PrintCheckout({ product: source }: { product: Product })
   // Pre-fill: the last printed-book address on this device, else name + number from the e-book popup.
   useEffect(() => {
     const id = window.setTimeout(() => {
+      // Already ordered this book here in the last days: say so instead of an empty-looking form.
+      const earlier = placedOrders()[source.slug];
+      if (earlier) setDone((current) => current ?? earlier);
       try {
         const saved = JSON.parse(window.localStorage.getItem(ADDRESS_KEY) || "null") as Partial<PrintAddress> | null;
         if (saved) return setAddress((current) => ({ ...current, ...saved }));
@@ -87,7 +105,7 @@ export default function PrintCheckout({ product: source }: { product: Product })
       setAddress((current) => ({ ...current, name: buyer.name, phone: buyer.phone }));
     }, 0);
     return () => window.clearTimeout(id);
-  }, []);
+  }, [source.slug]);
 
   const { bad } = checkAddress(address);
   const badSet = new Set(bad);
@@ -145,7 +163,13 @@ export default function PrintCheckout({ product: source }: { product: Product })
     const finish = () => {
       setChoosing(false);
       // alreadyPaid: they switched to COD, but their online payment had gone through after all.
-      setDone({ orderNo: data.orderNo!, payment: data.alreadyPaid ? "online" : payment, address: clean });
+      const placed: PlacedOrder = { orderNo: data.orderNo!, payment: data.alreadyPaid ? "online" : payment, address: clean };
+      setDone(placed);
+      try {
+        window.localStorage.setItem(PLACED_KEY, JSON.stringify({ ...placedOrders(), [source.slug]: { ...placed, at: Date.now() } }));
+      } catch {
+        // private browsing
+      }
       window.scrollTo({ top: 0 });
     };
     let data: OrderAnswer;
@@ -231,7 +255,7 @@ export default function PrintCheckout({ product: source }: { product: Product })
     });
   }
 
-  if (done) return <Done pt={pt} product={product} done={done} />;
+  if (done) return <Done pt={pt} product={product} done={done} onAnother={() => { setDone(null); window.scrollTo({ top: 0 }); }} />;
 
   const field = (name: AddressField, label: string, props: React.InputHTMLAttributes<HTMLInputElement> & { hint?: string; optional?: boolean } = {}) => {
     const { hint, optional, ...input } = props;
@@ -455,33 +479,82 @@ export default function PrintCheckout({ product: source }: { product: Product })
   );
 }
 
-function Done({ pt, product, done }: { pt: (typeof PRINT_COPY)["mr"]; product: Product; done: { orderNo: string; payment: PrintPayment; address: PrintAddress } }) {
-  const a = done.address;
+/** Falling paper pieces for ~3.5 s after ordering; decoration only, never blocks a tap. */
+const CONFETTI = ["#FFD400", "#16a34a", "#0A2342", "#f97316", "#2563eb", "#ec4899"];
+function Confetti() {
   return (
-    <div className="container-x py-8">
-      <div className="mx-auto max-w-lg rounded-3xl border border-green-100 bg-white p-5 text-center shadow-sm sm:p-8">
-        <span className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-full bg-green-100 text-green-700">
-          <Check className="h-7 w-7" aria-hidden="true" />
-        </span>
-        <h1 className="font-deva text-2xl font-black text-brand-teal">{pt.doneTitle}</h1>
-        <p className="font-deva mt-2 text-sm text-brand-700">{done.payment === "cod" ? pt.doneCod(printTotal("cod")) : pt.doneOnline}</p>
-        <p className="font-deva mt-4 inline-block rounded-xl bg-brand-50 px-4 py-2 text-sm">
-          {pt.orderNo}: <strong className="font-mono text-brand-900">{done.orderNo}</strong>
-        </p>
-        <div className="font-deva mt-5 rounded-2xl border border-brand-100 p-4 text-left text-sm">
-          <p className="mb-1 font-bold text-brand-900">{product.title}</p>
-          <p className="mb-3 text-xs font-semibold text-blue-700">{pt.printedCopy} · ₹{printTotal(done.payment)}{done.payment === "cod" ? " (COD)" : ""}</p>
-          <p className="text-xs font-bold text-brand-500">{pt.shipTo}</p>
-          <p className="mt-1 leading-relaxed text-brand-800">
-            {a.name} · {a.phone}<br />
-            {a.house}, {a.area}{a.landmark ? `, ${a.landmark}` : ""}<br />
-            {a.city}, {a.district}, {a.state} – {a.pincode}
-          </p>
+    <div aria-hidden="true" className="pointer-events-none fixed inset-0 z-[120] overflow-hidden motion-reduce:hidden">
+      {Array.from({ length: 60 }, (_, i) => (
+        <span
+          key={i}
+          className="animate-confetti absolute -top-6 block rounded-[2px]"
+          style={{
+            left: `${(i * 37 + 5) % 100}%`,
+            width: 7 + (i % 4) * 2,
+            height: 11 + (i % 3) * 4,
+            background: CONFETTI[i % CONFETTI.length],
+            animationDelay: `${(i * 53) % 900}ms`,
+            animationDuration: `${2200 + ((i * 131) % 1200)}ms`,
+          }}
+        />
+      ))}
+    </div>
+  );
+}
+
+/** The order is placed (big and clear: buyers kept ordering again), or was placed earlier on this device. */
+function Done({ pt, product, done, onAnother }: { pt: (typeof PRINT_COPY)["mr"]; product: Product; done: PlacedOrder; onAnother: () => void }) {
+  const { locale } = useLanguage();
+  const a = done.address;
+  const total = printTotal(done.payment);
+  const date = done.at ? new Date(done.at).toLocaleDateString(`${locale}-IN`, { day: "numeric", month: "long", numberingSystem: "latn" }) : "";
+  return (
+    <div className="container-x py-6 sm:py-8">
+      {!done.at && <Confetti />}
+      <div className="font-deva mx-auto max-w-lg overflow-hidden rounded-3xl border border-green-200 bg-white text-center shadow-lg">
+        <div className="bg-green-600 px-5 pb-6 pt-7 text-white">
+          <span className="animate-pop mx-auto mb-3 flex h-20 w-20 items-center justify-center rounded-full bg-white text-green-600">
+            <Check className="h-12 w-12" strokeWidth={3.5} aria-hidden="true" />
+          </span>
+          <h1 role="status" className="text-2xl font-black leading-snug sm:text-3xl">{done.at ? pt.alreadyTitle : pt.doneTitle}</h1>
+          <p className="mt-2 text-sm font-bold">{done.at ? pt.alreadyNote(date) : pt.noRepeat}</p>
         </div>
-        <p className="font-deva mt-4 text-xs text-brand-500">{pt.whatsappUpdate}</p>
-        <Link href="/ebooks" className="font-deva mt-5 inline-flex rounded-xl bg-brand-teal px-5 py-2.5 text-sm font-bold text-white">
-          {pt.continueShopping}
-        </Link>
+        <div className="p-5 sm:p-7">
+          <div className="flex items-center gap-3 rounded-2xl border-2 border-brand-gold bg-brand-gold/15 p-4 text-left">
+            <Truck className="h-9 w-9 shrink-0 text-brand-teal" aria-hidden="true" />
+            <p className="leading-snug text-brand-900">
+              <strong className={`block font-black ${done.at ? "text-base" : "text-xl"}`}>{done.at ? pt.deliveryTime.replace("🚚 ", "") : pt.arrives}</strong>
+              {!done.at && <span className="text-sm font-bold">{pt.arrivesNote}</span>}
+            </p>
+          </div>
+          <p className="mt-3 flex items-center gap-3 rounded-2xl bg-green-50 p-4 text-left text-sm font-bold text-green-900">
+            {done.payment === "cod" ? <Banknote className="h-6 w-6 shrink-0" aria-hidden="true" /> : <ShieldCheck className="h-6 w-6 shrink-0" aria-hidden="true" />}
+            {done.payment === "cod" ? pt.codCash(total) : pt.paidOnline(total)}
+          </p>
+          <p className="mt-4 inline-block rounded-xl bg-brand-50 px-4 py-2 text-sm">
+            {pt.orderNo}: <strong className="font-mono text-brand-900">{done.orderNo}</strong>
+          </p>
+          <div className="mt-4 rounded-2xl border border-brand-100 p-4 text-left text-sm">
+            <p className="mb-1 font-bold text-brand-900">{product.title}</p>
+            <p className="mb-3 text-xs font-semibold text-blue-700">{pt.printedCopy} · ₹{total}{done.payment === "cod" ? " (COD)" : ""}</p>
+            <p className="text-xs font-bold text-brand-500">{pt.shipTo}</p>
+            <p className="mt-1 leading-relaxed text-brand-800">
+              {a.name} · {a.phone}<br />
+              {a.house}, {a.area}{a.landmark ? `, ${a.landmark}` : ""}<br />
+              {a.city}, {a.district}, {a.state} – {a.pincode}
+            </p>
+          </div>
+          {/* These books get the automatic WhatsApp confirmation; for the others the team calls. */}
+          <p className="mt-4 text-sm font-semibold text-brand-700">{done.at ? pt.whatsappUpdate : printOnlineAllowed(product.id) ? pt.whatsappConfirm : `${pt.doneCod()} ${pt.whatsappUpdate}`}</p>
+          <Link href="/ebooks" className="mt-5 inline-flex rounded-xl bg-brand-teal px-5 py-3 text-sm font-bold text-white">
+            {pt.continueShopping}
+          </Link>
+          {done.at && (
+            <button type="button" onClick={onAnother} className="mx-auto mt-3 block px-4 py-2 text-sm font-bold text-brand-500 underline hover:text-brand-800">
+              {pt.orderAnother}
+            </button>
+          )}
+        </div>
       </div>
     </div>
   );
