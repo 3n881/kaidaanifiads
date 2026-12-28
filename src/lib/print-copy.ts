@@ -105,6 +105,10 @@ export const PRINT_COPY: Record<Locale, {
   busy: string;
   payNotDone: string;
   payFailed: string;
+  // the choice after the address (books that can be paid online)
+  choosePay: string;
+  payNow: string;
+  changeAddress: string;
 }> = {
   mr: {
     formatTitle: "पुस्तक कसे हवे?",
@@ -182,8 +186,11 @@ export const PRINT_COPY: Record<Locale, {
     whatsappUpdate: "पुस्तक पाठवल्यावर आम्ही WhatsApp वर कळवू.",
     continueShopping: "इतर पुस्तके पाहा",
     busy: "ऑर्डर सध्या घेता आली नाही. कृपया थोड्या वेळाने पुन्हा प्रयत्न करा.",
-    payNotDone: "पेमेंट पूर्ण झाले नाही. पुन्हा 'ऑर्डर करा' दाबा, किंवा कॅश ऑन डिलिव्हरी निवडा.",
-    payFailed: "पेमेंट अयशस्वी झाले. पुन्हा प्रयत्न करा (दुसरे UPI ॲप / Card), किंवा कॅश ऑन डिलिव्हरी निवडा.",
+    payNotDone: "पेमेंट पूर्ण झाले नाही. काळजी नको, तुमचा पत्ता सेव्ह आहे. आता कसे मागवायचे ते निवडा:",
+    payFailed: "पेमेंट अयशस्वी झाले. काळजी नको, तुमचा पत्ता सेव्ह आहे. आता कसे मागवायचे ते निवडा:",
+    choosePay: "पुढे: पेमेंट निवडा",
+    payNow: "आत्ता पेमेंट करा (Pay Now)",
+    changeAddress: "पत्ता बदला",
   },
   hi: {
     formatTitle: "किताब कैसे चाहिए?",
@@ -261,8 +268,11 @@ export const PRINT_COPY: Record<Locale, {
     whatsappUpdate: "किताब भेजने पर हम WhatsApp पर बताएँगे।",
     continueShopping: "दूसरी किताबें देखें",
     busy: "ऑर्डर अभी नहीं ली जा सकी। कृपया थोड़ी देर बाद फिर कोशिश करें।",
-    payNotDone: "भुगतान पूरा नहीं हुआ। फिर से 'ऑर्डर करें' दबाएँ, या कैश ऑन डिलीवरी चुनें।",
-    payFailed: "भुगतान असफल रहा। फिर कोशिश करें (दूसरा UPI ऐप / Card), या कैश ऑन डिलीवरी चुनें।",
+    payNotDone: "भुगतान पूरा नहीं हुआ। चिंता न करें, आपका पता सेव है। अब कैसे मंगवाना है, चुनें:",
+    payFailed: "भुगतान असफल रहा। चिंता न करें, आपका पता सेव है। अब कैसे मंगवाना है, चुनें:",
+    choosePay: "आगे: भुगतान चुनें",
+    payNow: "अभी भुगतान करें (Pay Now)",
+    changeAddress: "पता बदलें",
   },
   en: {
     formatTitle: "Choose a format",
@@ -340,8 +350,11 @@ export const PRINT_COPY: Record<Locale, {
     whatsappUpdate: "We'll message you on WhatsApp when it ships.",
     continueShopping: "See more books",
     busy: "We could not take the order right now. Please try again in a moment.",
-    payNotDone: "Payment was not completed. Press 'Place order' again, or choose Cash on Delivery.",
-    payFailed: "Payment failed. Try again (another UPI app / card), or choose Cash on Delivery.",
+    payNotDone: "Payment was not completed. Don't worry, your address is saved. Choose how to order:",
+    payFailed: "Payment failed. Don't worry, your address is saved. Choose how to order:",
+    choosePay: "Next: choose payment",
+    payNow: "Pay now",
+    changeAddress: "Change address",
   },
 };
 

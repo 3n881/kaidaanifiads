@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, Banknote, Check, CheckCircle2, Circle, Loader2, MapPin, Package, ShieldCheck, Smartphone, Truck } from "lucide-react";
+import { ArrowLeft, Banknote, Check, Loader2, MapPin, Package, Pencil, ShieldCheck, Smartphone, Truck } from "lucide-react";
 import type { Product } from "@/data/catalog";
 import { localizeProduct } from "@/lib/catalog";
 import { coverThumbSrc } from "@/lib/covers";
@@ -20,6 +20,8 @@ const ADDRESS_KEY = "kaf-print-address";
 type OrderAnswer = {
   orderNo?: string;
   orderId?: string;
+  /** Asked for COD, but the earlier online payment for this book had already arrived. */
+  alreadyPaid?: boolean;
   error?: string;
   razorpay?: { keyId: string; orderId: string; amount: number; currency: string; prefill: Record<string, string> };
 };
@@ -42,11 +44,14 @@ export default function PrintCheckout({ product: source }: { product: Product })
   const [touched, setTouched] = useState<Partial<Record<AddressField, boolean>>>({});
   const [showAll, setShowAll] = useState(false);
   // Cash on Delivery only (client, 28 Nov), except the books in ONLINE_PRINT_BOOK_IDS (client,
-  // 6 Dec: #16 RTI 3-in-1; 12 Dec: #32 Grampanchayat combo), where the buyer picks online ₹399 (free delivery, chosen first) or COD ₹449.
+  // #4, #16, #32): there the buyer fills in the address first, then picks "Pay now ₹399" or
+  // "COD ₹449" on one screen (owner, 28 Dec). Closing Razorpay brings that screen back.
   const canPayOnline = printOnlineAllowed(source.id);
-  const [chosen, setPayment] = useState<PrintPayment>("online");
-  const payment: PrintPayment = canPayOnline ? chosen : "cod";
-  const [sending, setSending] = useState(false);
+  const [choosing, setChoosing] = useState(false);
+  /** Why the choice is back: payment not finished / failed. */
+  const [notice, setNotice] = useState("");
+  /** Which button is working. */
+  const [sending, setSending] = useState<PrintPayment | null>(null);
   const [error, setError] = useState("");
   const [done, setDone] = useState<{ orderNo: string; payment: PrintPayment; address: PrintAddress } | null>(null);
   const formRef = useRef<HTMLFormElement>(null);
@@ -87,7 +92,21 @@ export default function PrintCheckout({ product: source }: { product: Product })
   const { bad } = checkAddress(address);
   const badSet = new Set(bad);
   const showError = (field: AddressField) => badSet.has(field) && (showAll || touched[field]);
-  const total = printTotal(payment);
+
+  // The choice screen: page behind doesn't scroll, Escape closes it.
+  useEffect(() => {
+    if (!choosing) return;
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setChoosing(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.body.style.overflow = previous;
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [choosing]);
 
   const set = (field: AddressField) => (event: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
     const value = field === "phone" || field === "pincode" ? event.target.value.replace(/\D/g, "").slice(0, field === "phone" ? 10 : 6) : event.target.value;
@@ -96,26 +115,37 @@ export default function PrintCheckout({ product: source }: { product: Product })
   };
   const blur = (field: AddressField) => () => setTouched((current) => ({ ...current, [field]: true }));
 
-  async function submit(event: React.FormEvent) {
+  function submit(event: React.FormEvent) {
     event.preventDefault();
     setError("");
+    setNotice("");
     if (bad.length) {
       setShowAll(true);
       setError(pt.errors.first);
       formRef.current?.querySelector<HTMLElement>(`[name="${bad[0]}"]`)?.focus();
       return;
     }
-    const clean = checkAddress(address).address;
     try {
-      window.localStorage.setItem(ADDRESS_KEY, JSON.stringify(clean));
+      window.localStorage.setItem(ADDRESS_KEY, JSON.stringify(checkAddress(address).address));
     } catch {
       // private browsing
     }
-    setSending(true);
+    if (canPayOnline) setChoosing(true);
+    else void place("cod");
+  }
+
+  async function place(payment: PrintPayment) {
+    const clean = checkAddress(address).address;
+    const total = printTotal(payment);
+    setError("");
+    setNotice("");
+    setSending(payment);
     const pixel = { ...pixelProduct({ id: source.id, title: product.title, price: total }), content_category: "printed" };
     trackPixel("InitiateCheckout", pixel);
     const finish = () => {
-      setDone({ orderNo: data.orderNo!, payment, address: clean });
+      setChoosing(false);
+      // alreadyPaid: they switched to COD, but their online payment had gone through after all.
+      setDone({ orderNo: data.orderNo!, payment: data.alreadyPaid ? "online" : payment, address: clean });
       window.scrollTo({ top: 0 });
     };
     let data: OrderAnswer;
@@ -137,14 +167,19 @@ export default function PrintCheckout({ product: source }: { product: Product })
         if (data.razorpay) pending.current = { key, data };
       }
     } catch {
-      setSending(false);
+      setSending(null);
       setError(pt.busy);
       return;
     }
 
     // COD, or local development without Razorpay keys: the order is placed.
     if (!data.razorpay) {
-      setSending(false);
+      setSending(null);
+      pending.current = null;
+      if (data.alreadyPaid) {
+        trackPixel("Purchase", { ...pixel, value: printTotal("online"), payment_method: "online" }, data.orderId);
+        return finish();
+      }
       // COD placed (owner, 22 Dec: counts as a Purchase, ₹449) or the local demo payment.
       // eventID = print order id, the same as the server event → Meta counts it once.
       trackPixel("Purchase", { ...pixel, value: total, payment_method: payment }, data.orderId);
@@ -174,18 +209,20 @@ export default function PrintCheckout({ product: source }: { product: Product })
           keepalive: true,
         }).catch(() => undefined);
         pending.current = null;
-        setSending(false);
+        setSending(null);
         finish();
       },
       modal: {
         ondismiss: () => {
-          setSending(false);
-          setError(failed ? pt.payFailed : pt.payNotDone);
+          // Back to the same choice, address kept: pay again, or change this order to COD.
+          setSending(null);
+          setNotice(failed ? pt.payFailed : pt.payNotDone);
+          setChoosing(true);
         },
       },
     });
     if (!checkout) {
-      setSending(false);
+      setSending(null);
       setError(pt.busy);
       return;
     }
@@ -243,12 +280,17 @@ export default function PrintCheckout({ product: source }: { product: Product })
       <dl className="font-deva space-y-1.5 border-t border-brand-50 pt-3 text-sm">
         <div className="flex justify-between"><dt className="text-brand-600">{pt.bookLine}</dt><dd className="font-semibold text-brand-900">₹{PRINT_PRICE}</dd></div>
         {/* Delivery is free only when paid online; Cash on Delivery = ₹50 delivery charge. */}
-        {payment === "cod" ? (
-          <div className="flex justify-between"><dt className="text-brand-600">{pt.codFee}</dt><dd className="font-semibold text-brand-900">₹{COD_FEE}</dd></div>
+        {canPayOnline ? (
+          <>
+            <div className="flex justify-between gap-3 border-t border-brand-50 pt-2"><dt className="font-bold text-brand-800">{pt.online} <span className="font-medium text-green-700">· {pt.delivery} {pt.free}</span></dt><dd className="font-black text-green-600">₹{printTotal("online")}</dd></div>
+            <div className="flex justify-between gap-3"><dt className="font-bold text-brand-800">{pt.cod} <span className="font-medium text-brand-500">· {pt.delivery} ₹{COD_FEE}</span></dt><dd className="font-black text-green-600">₹{printTotal("cod")}</dd></div>
+          </>
         ) : (
-          <div className="flex justify-between"><dt className="text-brand-600">{pt.delivery}</dt><dd className="font-semibold text-green-700">{pt.free}</dd></div>
+          <>
+            <div className="flex justify-between"><dt className="text-brand-600">{pt.codFee}</dt><dd className="font-semibold text-brand-900">₹{COD_FEE}</dd></div>
+            <div className="flex justify-between border-t border-brand-50 pt-2 text-base"><dt className="font-extrabold text-brand-900">{pt.total}</dt><dd className="font-black text-green-600">₹{printTotal("cod")}</dd></div>
+          </>
         )}
-        <div className="flex justify-between border-t border-brand-50 pt-2 text-base"><dt className="font-extrabold text-brand-900">{pt.total}</dt><dd className="font-black text-green-600">₹{total}</dd></div>
       </dl>
       <p className="font-deva mt-3 rounded-lg bg-blue-50 px-3 py-2 text-[11px] font-semibold text-blue-800">{pt.deliveryTime}</p>
     </div>
@@ -258,12 +300,52 @@ export default function PrintCheckout({ product: source }: { product: Product })
     <button
       type="submit"
       form="print-order-form"
-      disabled={sending}
+      disabled={sending !== null}
       className={`font-deva inline-flex w-full items-center justify-center gap-2 rounded-xl bg-brand-gold px-4 py-3.5 text-base font-extrabold text-brand-teal shadow-lg transition hover:brightness-95 active:scale-[0.98] disabled:opacity-70 ${extra}`}
     >
-      {sending ? <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" /> : payment === "cod" ? <Banknote className="h-5 w-5" aria-hidden="true" /> : <ShieldCheck className="h-5 w-5" aria-hidden="true" />}
-      {payment === "cod" ? pt.placeCod(total) : pt.payOnline(total)}
+      {sending ? <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" /> : canPayOnline ? <ShieldCheck className="h-5 w-5" aria-hidden="true" /> : <Banknote className="h-5 w-5" aria-hidden="true" />}
+      {canPayOnline ? pt.choosePay : pt.placeCod(printTotal("cod"))}
     </button>
+  );
+
+  // Pay now / Cash on Delivery with their prices. After an unfinished payment COD comes first.
+  const options = [
+    { key: "online" as const, icon: Smartphone, title: pt.payNow, note: pt.onlineNote },
+    { key: "cod" as const, icon: Banknote, title: pt.cod, note: pt.codNote(COD_FEE) },
+  ];
+  if (notice) options.reverse();
+  const choice = choosing && (
+    <div className="fixed inset-0 z-[110] flex items-end justify-center bg-brand-teal/75 sm:items-center sm:p-4">
+      <div role="dialog" aria-modal="true" aria-labelledby="pay-choice-title" className="font-deva max-h-full w-full max-w-md overflow-y-auto rounded-t-3xl bg-white px-4 pb-[calc(1rem+env(safe-area-inset-bottom))] pt-5 shadow-2xl sm:rounded-3xl sm:p-6">
+        <h2 id="pay-choice-title" className="text-center text-xl font-black text-brand-teal">{pt.paymentTitle}</h2>
+        {notice && <p role="alert" className="mt-3 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2.5 text-center text-sm font-bold leading-snug text-amber-900">{notice}</p>}
+        <div className="mt-4 space-y-3">
+          {options.map(({ key, icon: Icon, title, note }, i) => (
+            <button
+              key={key}
+              type="button"
+              autoFocus={i === 0}
+              disabled={sending !== null}
+              onClick={() => void place(key)}
+              className={`flex w-full items-center gap-3 rounded-2xl border-2 p-4 text-left transition active:scale-[0.98] focus:outline-none focus-visible:ring-4 focus-visible:ring-brand-gold/40 disabled:opacity-60 ${i === 0 ? "border-brand-gold bg-brand-gold/15" : "border-brand-200 bg-white hover:bg-brand-50"}`}
+            >
+              <span className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full ${key === "online" ? "bg-green-600" : "bg-brand-teal"} text-white`}>
+                {sending === key ? <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" /> : <Icon className="h-5 w-5" aria-hidden="true" />}
+              </span>
+              <span className="min-w-0 flex-1 leading-snug">
+                <span className="block text-base font-extrabold text-brand-900">{title}</span>
+                <span className="mt-0.5 block text-xs font-semibold text-brand-600">{note}</span>
+              </span>
+              <span className="shrink-0 text-2xl font-black text-green-600">₹{printTotal(key)}</span>
+            </button>
+          ))}
+        </div>
+        {error && <p role="alert" className="mt-3 rounded-xl border border-danger-500/30 bg-danger-500/5 px-3 py-2 text-sm font-semibold text-danger-600">{error}</p>}
+        <button type="button" disabled={sending !== null} onClick={() => setChoosing(false)} className="mx-auto mt-3 flex items-center gap-1.5 px-4 py-2 text-sm font-bold text-brand-500 hover:text-brand-800 disabled:opacity-60">
+          <Pencil className="h-3.5 w-3.5" aria-hidden="true" /> {pt.changeAddress}
+        </button>
+      </div>
+    </div>
   );
 
   return (
@@ -319,45 +401,7 @@ export default function PrintCheckout({ product: source }: { product: Product })
             </div>
           </section>
 
-          {canPayOnline ? (
-          <section className="rounded-2xl border border-brand-100 bg-white p-4 shadow-sm sm:p-5">
-            <h2 className="font-deva mb-3 text-sm font-extrabold text-brand-900">{pt.paymentTitle}</h2>
-            <div className="space-y-2.5" role="radiogroup" aria-label={pt.paymentTitle}>
-              {([
-                { key: "online", icon: Smartphone, title: pt.online, note: pt.onlineNote, price: printTotal("online"), badge: pt.recommended },
-                { key: "cod", icon: Truck, title: pt.cod, note: pt.codNote(COD_FEE), price: printTotal("cod"), badge: null },
-              ] as const).map(({ key, icon: Icon, title, note, price, badge }) => {
-                const selected = payment === key;
-                return (
-                  <button
-                    key={key}
-                    type="button"
-                    role="radio"
-                    aria-checked={selected}
-                    onClick={() => { setPayment(key); setError(""); }}
-                    className={`font-deva relative flex w-full items-center gap-3 rounded-2xl border-2 p-3 text-left transition ${
-                      selected ? "border-green-600 bg-green-50" : "border-brand-100 bg-white hover:border-brand-200"
-                    }`}
-                  >
-                    {selected ? <CheckCircle2 className="h-5 w-5 shrink-0 text-green-600" aria-hidden="true" /> : <Circle className="h-5 w-5 shrink-0 text-brand-200" aria-hidden="true" />}
-                    <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${selected ? "bg-green-600 text-white" : "bg-brand-50 text-brand-600"}`}>
-                      <Icon className="h-4 w-4" aria-hidden="true" />
-                    </span>
-                    <span className="min-w-0 flex-1 leading-tight">
-                      <span className="flex flex-wrap items-center gap-1.5 text-sm font-extrabold text-brand-900">
-                        {title}
-                        {badge && <span className="rounded-full bg-green-600 px-2 py-0.5 text-[9px] font-extrabold text-white">{badge}</span>}
-                      </span>
-                      <span className="mt-0.5 block text-[11px] font-semibold text-brand-500">{note}</span>
-                    </span>
-                    <span className="shrink-0 text-lg font-black text-green-600">₹{price}</span>
-                  </button>
-                );
-              })}
-            </div>
-            {payment === "cod" && <p className="font-deva mt-2.5 text-[11px] font-semibold text-brand-600">{pt.codOnlyNote(total)}</p>}
-          </section>
-          ) : (
+          {!canPayOnline && (
           /* Cash on Delivery only (client, 28 Nov): no choice, just what the buyer pays and when. */
           <section className="flex items-start gap-3 rounded-2xl border-2 border-green-600 bg-green-50 p-4 sm:p-5">
             <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-green-600 text-white">
@@ -365,14 +409,14 @@ export default function PrintCheckout({ product: source }: { product: Product })
             </span>
             <div className="font-deva min-w-0 flex-1 leading-snug">
               <h2 className="text-sm font-extrabold text-brand-900">{pt.codOnlyTitle}</h2>
-              <p className="mt-1 text-[13px] font-semibold text-brand-700">{pt.codOnlyNote(total)}</p>
+              <p className="mt-1 text-[13px] font-semibold text-brand-700">{pt.codOnlyNote(printTotal("cod"))}</p>
               <p className="mt-1 text-[11px] text-brand-500">{pt.priceBreakdown(PRINT_PRICE, COD_FEE)}</p>
             </div>
-            <span className="shrink-0 text-xl font-black text-green-700">₹{total}</span>
+            <span className="shrink-0 text-xl font-black text-green-700">₹{printTotal("cod")}</span>
           </section>
           )}
 
-          {error && <p role="alert" className="font-deva rounded-xl border border-danger-500/30 bg-danger-500/5 px-3 py-2 text-sm font-semibold text-danger-600">{error}</p>}
+          {error && !choosing && <p role="alert" className="font-deva rounded-xl border border-danger-500/30 bg-danger-500/5 px-3 py-2 text-sm font-semibold text-danger-600">{error}</p>}
 
           {/* computers / tablets: the button under the form */}
           <div className="hidden sm:block lg:hidden">{button()}</div>
@@ -388,7 +432,7 @@ export default function PrintCheckout({ product: source }: { product: Product })
             {summary}
             {button()}
             <p className="font-deva flex items-center justify-center gap-1 text-center text-[11px] text-brand-500">
-              <Truck className="h-3.5 w-3.5 text-green-600" aria-hidden="true" /> {payment === "cod" ? pt.codOnlyNote(total) : pt.onlineNote}
+              <Truck className="h-3.5 w-3.5 text-green-600" aria-hidden="true" /> {canPayOnline ? pt.onlineNote : pt.codOnlyNote(printTotal("cod"))}
             </p>
           </div>
         </aside>
@@ -399,12 +443,14 @@ export default function PrintCheckout({ product: source }: { product: Product })
         <div className="mx-auto flex max-w-md items-center gap-3">
           <div className="shrink-0 leading-tight">
             <span className="font-deva block text-[10px] font-semibold text-brand-500">{pt.total}</span>
-            <span className="block text-xl font-extrabold text-green-600">₹{total}</span>
+            <span className="block text-xl font-extrabold text-green-600">₹{printTotal(canPayOnline ? "online" : "cod")}</span>
+            {canPayOnline && <span className="block text-[10px] font-bold text-brand-500">COD ₹{printTotal("cod")}</span>}
           </div>
           <div className="min-w-0 flex-1">{button("py-3 text-sm")}</div>
         </div>
       </div>
       <div className="h-24 sm:hidden" aria-hidden="true" />
+      {choice}
     </div>
   );
 }

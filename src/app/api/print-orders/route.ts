@@ -6,7 +6,7 @@ import { getProductBySlug } from "@/lib/products";
 import { localizedTitle, normalizeLocale } from "@/lib/i18n";
 import { checkAddress } from "@/lib/print-address";
 import { printOnlineAllowed, printTotal, type PrintPayment } from "@/lib/print-copy";
-import { createPrintOrder, markPrintOrderPaid, setPrintRazorpayOrder } from "@/lib/print-orders";
+import { createPrintOrder, markPrintOrderPaid, setPrintRazorpayOrder, switchUnpaidToCod } from "@/lib/print-orders";
 import { cleanId, cleanVisitSource } from "@/lib/visit-events";
 import { sendPrintMessage } from "@/lib/print-messages";
 import { collectMetaSignals, sendMetaPrintPurchase } from "@/lib/meta-capi";
@@ -72,7 +72,12 @@ export async function POST(req: NextRequest) {
   const visitId = visit ? cleanId(visit.visitId) : null;
 
   try {
-    const order = await createPrintOrder({
+    // COD after an online payment that wasn't finished: that same order becomes COD (owner, 28 Dec).
+    const switched = payment === "cod" ? await switchUnpaidToCod({ productId: product.id, address, locale }) : null;
+    if (switched?.result === "paid") {
+      return NextResponse.json({ orderNo: switched.orderNo, orderId: switched.id, payment: "online", amount: printTotal("online"), alreadyPaid: true });
+    }
+    const order = switched ?? await createPrintOrder({
       productId: product.id,
       productTitle: localizedTitle(product, locale) || product.title,
       locale,
