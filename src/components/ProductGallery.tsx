@@ -32,11 +32,14 @@ export default function ProductGallery({
   product,
   previewUrl,
   labelsLocale = "mr",
+  print,
 }: {
   product: Product;
   previewUrl?: string | null;
   /** Language of the labels (the edition on show). */
   labelsLocale?: Locale;
+  /** Printed-only page: the reader sells the printed copy (₹399), not the e-book. */
+  print?: { href: string; label: string; price: number };
 }) {
   const g = GALLERY_COPY[labelsLocale];
   // After the cover: use the owner's curated previews when present. Only
@@ -69,7 +72,7 @@ export default function ProductGallery({
         </div>
         <PreviewActions g={g} previewPages={previewPages} previewUrl={previewUrl} onOpen={() => setReaderAt(0)} />
         {readerAt !== null && (
-          <SampleReader product={product} previewUrl={previewUrl} pages={readerList} images={images} startPage={readerAt} g={g} onClose={() => setReaderAt(null)} />
+          <SampleReader product={product} previewUrl={previewUrl} pages={readerList} images={images} startPage={readerAt} g={g} print={print} onClose={() => setReaderAt(null)} />
         )}
       </div>
     );
@@ -191,7 +194,7 @@ export default function ProductGallery({
       )}
 
       {readerAt !== null && (
-        <SampleReader product={product} previewUrl={previewUrl} pages={readerList} images={images} startPage={readerAt} g={g} onClose={() => setReaderAt(null)} />
+        <SampleReader product={product} previewUrl={previewUrl} pages={readerList} images={images} startPage={readerAt} g={g} print={print} onClose={() => setReaderAt(null)} />
       )}
     </div>
   );

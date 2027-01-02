@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import Link from "next/link";
 import { BookOpen, ChevronLeft, ChevronRight, Hand, Loader2, RotateCw, X, ZoomIn, ZoomOut } from "lucide-react";
 import type { PDFDocumentProxy, RenderTask } from "pdfjs-dist";
 import type { Product } from "@/data/catalog";
@@ -28,6 +29,7 @@ export default function SampleReader({
   images,
   startPage = 0,
   g,
+  print,
   onClose,
 }: {
   product: Product;
@@ -37,6 +39,8 @@ export default function SampleReader({
   images: string[];
   startPage?: number;
   g: GalleryCopy;
+  /** Printed-only page: the buttons open the printed checkout instead of the e-book popup. */
+  print?: { href: string; label: string; price: number };
   onClose: () => void;
 }) {
   const [doc, setDoc] = useState<PDFDocumentProxy | null>(null);
@@ -238,7 +242,11 @@ export default function SampleReader({
             </button>
           </div>
           <div className="hidden sm:block">
-            <BuyButton product={product} label={buyLabel} showIcon={false} className={buyClass} />
+            {print ? (
+              <Link href={print.href} className={buyClass}>{print.label} (₹{print.price})</Link>
+            ) : (
+              <BuyButton product={product} label={buyLabel} showIcon={false} className={buyClass} />
+            )}
           </div>
           <button type="button" onClick={onClose} aria-label={g.close} className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/10 hover:bg-white/20">
             <X className="h-5 w-5" />
@@ -333,7 +341,11 @@ export default function SampleReader({
               );
             })}
           </div>
-          <BuyButton product={product} label={`${g.buyFull} - ₹${product.price}`} className={`${buyClass} w-full sm:w-auto sm:px-6 sm:py-3`} />
+          {print ? (
+            <Link href={print.href} className={`${buyClass} w-full sm:w-auto sm:px-6 sm:py-3`}>{print.label} - ₹{print.price}</Link>
+          ) : (
+            <BuyButton product={product} label={`${g.buyFull} - ₹${product.price}`} className={`${buyClass} w-full sm:w-auto sm:px-6 sm:py-3`} />
+          )}
         </div>
       </div>
     </div>,

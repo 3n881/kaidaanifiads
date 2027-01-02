@@ -27,6 +27,8 @@ export default function PrintedLanding({ product: source }: { product: Product }
   const c = PRINTED_PAGE_COPY[editionLocale];
   const pt = PRINT_COPY[editionLocale];
   const href = `/print-order/${source.slug}`;
+  // Same printed offer in the preview reader and the phone bar.
+  const print = { href, label: pt.printOrderShort, price: PRINT_PRICE };
   const previewUrl = source.availableLocales?.includes(editionLocale) ? previewPdfUrl(product.slug, editionLocale) : null;
 
   const orderButton = (extra = "") => (
@@ -45,7 +47,7 @@ export default function PrintedLanding({ product: source }: { product: Product }
 
       <div className="grid gap-6 lg:grid-cols-[minmax(0,440px)_minmax(0,1fr)] lg:gap-10">
         <div className="min-w-0">
-          <ProductGallery key={`${product.id}-${locale}`} product={product} previewUrl={previewUrl} labelsLocale={editionLocale} />
+          <ProductGallery key={`${product.id}-${locale}`} product={product} previewUrl={previewUrl} labelsLocale={editionLocale} print={print} />
         </div>
 
         <div className="font-deva min-w-0">
@@ -117,7 +119,7 @@ export default function PrintedLanding({ product: source }: { product: Product }
       </div>
 
       {/* Phones: price + order button pinned at the bottom (same bar as book pages). */}
-      <StickyBuyBar product={product} print={{ href, label: pt.printOrderShort, price: PRINT_PRICE }} />
+      <StickyBuyBar product={product} print={print} />
       <div className="h-28 lg:hidden" aria-hidden="true" />
     </div>
   );
