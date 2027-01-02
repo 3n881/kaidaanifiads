@@ -18,6 +18,7 @@ export const SKIP_LABELS: Record<string, string> = {
   newer_attempt: "a newer attempt on the same book",
   razorpay_unreachable: "Razorpay not reachable, try again",
   no_number: "no number",
+  print_only: "e-book no longer sold (printed only)",
   too_soon: "reminded in the last 10 min",
   failed: "WhatsApp refused",
   off: "reminders are switched off",

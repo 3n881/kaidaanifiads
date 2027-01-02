@@ -2,6 +2,8 @@ import "server-only";
 import { cache } from "react";
 import { unstable_cache } from "next/cache";
 import { getSupabase } from "./supabase/server";
+import { ebookOnSale } from "./store-mode";
+import { printWording } from "./print-shop-copy";
 import { isSupabaseConfigured } from "./supabase/config";
 import { categoryOf } from "./catalog";
 import {
@@ -171,6 +173,20 @@ const loadFromSupabase = cache(
   }),
 );
 
+/** Books sold only in print (store-mode.ts): descriptions written for the e-book read as a printed book. */
+function inPrintWords(product: Product): Product {
+  const words = <T extends { shortDescription: string; description: string }>(edition: T): T => ({
+    ...edition,
+    shortDescription: printWording(edition.shortDescription),
+    description: printWording(edition.description),
+  });
+  const { localized } = product;
+  return {
+    ...words(product),
+    localized: localized && Object.fromEntries(Object.entries(localized).map(([locale, edition]) => [locale, edition && words(edition)])),
+  } as Product;
+}
+
 /**
  * Loads the catalog. Uses LIVE Supabase whenever it's configured; before keys
  * are added it falls back to the local seed (which makes ZERO DB calls, so it
@@ -179,7 +195,9 @@ const loadFromSupabase = cache(
  */
 async function loadCatalog(): Promise<Product[]> {
   if (!isSupabaseConfigured) return [...seedEbooks, ...seedCombos];
-  return loadFromSupabase();
+  const catalog = await loadFromSupabase();
+  // Outside the cached read, so the stored catalog never depends on the list.
+  return catalog.map((product) => (ebookOnSale(product.id) ? product : inPrintWords(product)));
 }
 
 // --------------------------------- Reads -----------------------------------

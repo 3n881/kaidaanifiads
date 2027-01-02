@@ -7,6 +7,8 @@ import { Search, FileText, Package } from "lucide-react";
 import type { SearchItem } from "@/data/catalog";
 import { localizeSearchItem, productHasLanguage } from "@/lib/catalog";
 import { LOCALE_TO_PRODUCT_LANGUAGE, UI_COPY } from "@/lib/i18n";
+import { PRINT_PRICE, printPages } from "@/lib/print-copy";
+import { ebookOnSale } from "@/lib/store-mode";
 import { useLanguage } from "./LanguageProvider";
 
 export default function CommandPalette({
@@ -116,7 +118,7 @@ export default function CommandPalette({
                   {p.title}
                 </span>
                 <span className="text-xs text-brand-400">
-                  {p.language} · {p.pages} {UI_COPY[locale].pages} · ₹{p.price}
+                  {p.language} · {ebookOnSale(p.id) ? p.pages : printPages(p)} {UI_COPY[locale].pages} · ₹{ebookOnSale(p.id) ? p.price : PRINT_PRICE}
                 </span>
               </span>
             </button>

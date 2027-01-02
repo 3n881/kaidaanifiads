@@ -6,6 +6,8 @@ import type { Product } from "@/data/catalog";
 import { editionLocaleFor, localizeProduct } from "@/lib/catalog";
 import { previewPdfUrl } from "@/lib/previews";
 import { PRINTED_PAGE_COPY, PRINT_COPY, PRINT_PRICE, printPages } from "@/lib/print-copy";
+import { PRINT_SHOP_COPY } from "@/lib/print-shop-copy";
+import { ebookOnSale } from "@/lib/store-mode";
 import ProductGallery from "./ProductGallery";
 import StickyBuyBar from "./StickyBuyBar";
 import ExpandableText from "./ExpandableText";
@@ -27,6 +29,9 @@ export default function PrintedLanding({ product: source }: { product: Product }
   const c = PRINTED_PAGE_COPY[editionLocale];
   const pt = PRINT_COPY[editionLocale];
   const href = `/print-order/${source.slug}`;
+  // "You can buy the PDF separately" only while this book's e-book is on sale.
+  const pdfAnswer = ebookOnSale(source.id) ? null : PRINT_SHOP_COPY[editionLocale].noPdf;
+  const faq = c.faq.map(([q, a]): [string, string] => [q, pdfAnswer && q.includes("PDF") ? pdfAnswer : a]);
   // Same printed offer in the preview reader and the phone bar.
   const print = { href, label: pt.printOrderShort, price: PRINT_PRICE };
   const previewUrl = source.availableLocales?.includes(editionLocale) ? previewPdfUrl(product.slug, editionLocale) : null;
@@ -105,7 +110,7 @@ export default function PrintedLanding({ product: source }: { product: Product }
           <section className="mt-6">
             <h2 className="text-base font-extrabold text-brand-900">{c.faqTitle}</h2>
             <div className="mt-2 divide-y divide-brand-100 rounded-2xl border border-brand-100 bg-white">
-              {c.faq.map(([q, a]) => (
+              {faq.map(([q, a]) => (
                 <details key={q} className="group p-3">
                   <summary className="cursor-pointer list-none text-sm font-bold text-brand-900">{q}</summary>
                   <p className="mt-1.5 text-[13px] leading-relaxed text-brand-600">{a}</p>

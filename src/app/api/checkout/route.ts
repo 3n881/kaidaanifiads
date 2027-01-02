@@ -12,6 +12,7 @@ import { getDeliverableItems, orderPagePath } from "@/lib/orders";
 import { isLocale, localizedTitle, normalizeLocale } from "@/lib/i18n";
 import { editionLocaleFor } from "@/lib/catalog";
 import { collectMetaSignals } from "@/lib/meta-capi";
+import { ebookOnSale } from "@/lib/store-mode";
 import { cleanBuyerName, cleanIndianMobile } from "@/lib/buyer";
 import { saveLead } from "@/lib/leads";
 import { scheduleLeftReminder } from "@/lib/reminders";
@@ -40,6 +41,10 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: BUSY_MESSAGE, retryable: true }, { status: 503 });
   }
 }
+
+// Book sold only in print (store-mode.ts): a tab opened before that may still show the e-book popup.
+const PRINT_ONLY_MESSAGE =
+  "या पुस्तकाचे ई-बुक (PDF) सध्या उपलब्ध नाही. छापील पुस्तक घरपोच मिळते — कृपया पान रिफ्रेश करा. / This e-book is not available right now. Please refresh the page to order the printed book.";
 
 async function handle(req: NextRequest) {
   let body: { slug?: string; locale?: string; name?: unknown; phone?: unknown; offersConsent?: unknown; agreed?: unknown; form?: unknown; consentLocale?: unknown; visit?: unknown };
@@ -96,6 +101,9 @@ async function handle(req: NextRequest) {
 
   if (!product) {
     return NextResponse.json({ error: "product not found" }, { status: 404 });
+  }
+  if (!ebookOnSale(product.id)) {
+    return NextResponse.json({ error: PRINT_ONLY_MESSAGE }, { status: 410 });
   }
   // Don't take money for something we can't deliver (single PDF, or the
   // member books' PDFs for a combo).

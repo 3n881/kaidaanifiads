@@ -46,6 +46,8 @@ import { UI_COPY } from "@/lib/i18n";
 import { replaceProductAddress } from "@/lib/meta-pixel";
 import { PRODUCT_COPY } from "@/lib/product-copy";
 import { PRINT_COPY, PRINT_PRICE, printOnlineAllowed, printPages } from "@/lib/print-copy";
+import { PRINT_SHOP_COPY } from "@/lib/print-shop-copy";
+import { ebookOnSale } from "@/lib/store-mode";
 // Printed copy = Cash on Delivery only. The book page shows the book price (₹399);
 // the ₹50 COD delivery charge and the ₹449 total are shown on the checkout page (client, 28 Nov).
 
@@ -74,8 +76,10 @@ export default function ProductDetail({
   const [selectedId, setSelectedId] = useState(openedProduct.id);
   // E-book (default, unchanged flow) or printed copy for home delivery (client, 26 Nov).
   const [format, setFormat] = useState<"ebook" | "print">("ebook");
-  const isPrint = format === "print";
   const sourceProduct = family.find((item) => item.id === selectedId) ?? openedProduct;
+  // Sold only in print (store-mode.ts): the page is printed-only, with nothing to pick.
+  const ebookSold = ebookOnSale(sourceProduct.id);
+  const isPrint = !ebookSold || format === "print";
   const product = localizeProduct(sourceProduct, locale);
   // Every other title, each shown in its own edition (as on the previous site).
   const related = relatedProducts.map((item) => localizeProduct(item, locale));
@@ -96,7 +100,7 @@ export default function ProductDetail({
   const comboBooks = (members[product.id] ?? []).flatMap((id) => byId.get(id) ?? []);
   // The single book the buyer is "on": the shown one, or the opened one while a set is shown.
   const anchorId = !product.isCombo ? product.id : !openedProduct.isCombo ? openedProduct.id : null;
-  const tiers = buildTiers(group, members, product, openedProduct.id, sizeOf);
+  const tiers = !ebookSold ? [] : buildTiers(group, members, product, openedProduct.id, sizeOf);
   const select = (item: Product) => {
     setSelectedId(item.id);
     replaceProductAddress(`/${item.isCombo ? "combos" : "ebooks"}/${item.slug}`);
@@ -113,7 +117,7 @@ export default function ProductDetail({
         selected: tier.selected,
         onSelect: () => select(tier.shown),
       }))
-    : [
+    : !ebookSold ? [] : [
         { key: "ebook", label: pt.ebook, price: product.price, selected: !isPrint, onSelect: () => setFormat("ebook") },
         { key: "print", label: `📦 ${pt.print}`, price: PRINT_PRICE, selected: isPrint, onSelect: () => setFormat("print") },
       ];
@@ -163,7 +167,7 @@ export default function ProductDetail({
     brand: { "@type": "Brand", name: SITE.name },
     offers: {
       "@type": "Offer",
-      price: product.price,
+      price: ebookSold ? product.price : PRINT_PRICE,
       priceCurrency: "INR",
       availability: "https://schema.org/InStock",
       url: `${SITE_URL.replace(/\/$/, "")}/${
@@ -175,9 +179,13 @@ export default function ProductDetail({
   // Printed copy chosen: the phone bar and the preview reader both order it.
   const printOffer = isPrint ? { href: printHref, label: pt.printOrderShort, price: PRINT_PRICE } : undefined;
 
+  // Sold only in print: a COD-only book must not show UPI / card logos.
+  const showPayMethods = ebookSold || printPayOnline;
+  const faq = ebookSold ? t.faq : PRINT_SHOP_COPY[editionLocale].faq(printPayOnline);
+
   return (
     <div className="container-x py-6 lg:py-8">
-      <TrackViewContent product={sourceProduct} />
+      <TrackViewContent product={ebookSold ? sourceProduct : { id: sourceProduct.id, title: sourceProduct.title, price: PRINT_PRICE }} />
       <StickyBuyBar
         product={product}
         label={copy.downloadNow}
@@ -244,7 +252,7 @@ export default function ProductDetail({
           </div>
 
           {/* format: e-book (PDF) or printed copy */}
-          <FormatPicker format={format} onChange={setFormat} ebookPrice={product.price} pt={pt} />
+          {ebookSold && <FormatPicker format={format} onChange={setFormat} ebookPrice={product.price} pt={pt} />}
 
           {/* price — or the offer cards on a book that is also sold in combos */}
           {isPrint ? (
@@ -338,7 +346,7 @@ export default function ProductDetail({
               the browser skip laying it out until it is scrolled to (page speed). */}
           <div className="cv-auto">
           {/* what's inside a set */}
-          {product.isCombo && comboBooks.length > 0 && <BookChecklist books={comboBooks} price={product.price} t={t} />}
+          {ebookSold && product.isCombo && comboBooks.length > 0 && <BookChecklist books={comboBooks} price={product.price} t={t} />}
 
 
           {/* chips */}
@@ -359,6 +367,7 @@ export default function ProductDetail({
           </div>
 
           {/* mini how to buy (e-book steps; the printed copy has its own checkout page) */}
+          {ebookSold && (
           <div className={`mb-4 rounded-2xl border border-brand-teal/10 bg-brand-teal/5 p-3 sm:p-4 ${isPrint ? "hidden" : ""}`}>
             <h4 className="font-deva mb-3 text-center text-[9px] font-black uppercase tracking-[0.2em] text-brand-teal/60 sm:text-[10px]">
               {t.howToBuy}
@@ -389,6 +398,7 @@ export default function ProductDetail({
               ))}
             </div>
           </div>
+          )}
 
           {/* paid consultation on this book's topic (client, 28 Nov) */}
           <ConsultCard productId={sourceProduct.id} locale={locale} className="mb-4" />
@@ -419,16 +429,18 @@ export default function ProductDetail({
                 />
               )}
               <p className="font-deva flex items-center justify-center gap-1.5 text-center text-[10px] text-brand-500">
-                <ShieldCheck className="h-3.5 w-3.5 text-green-600" /> {t.securePayment}
+                <ShieldCheck className="h-3.5 w-3.5 text-green-600" /> {showPayMethods ? t.securePayment : pt.payOnDelivery}
               </p>
               {!isPrint && <WhatsAppHint text={t.whatsappHint} />}
-              <div className="flex flex-wrap items-center justify-center gap-2">
-                {PAYMENT_METHODS.map((method) => (
-                  <span key={method} className="rounded border border-gray-200 bg-gray-50 px-2 py-0.5 text-[10px] font-semibold text-gray-500">
-                    {method}
-                  </span>
-                ))}
-              </div>
+              {showPayMethods && (
+                <div className="flex flex-wrap items-center justify-center gap-2">
+                  {PAYMENT_METHODS.map((method) => (
+                    <span key={method} className="rounded border border-gray-200 bg-gray-50 px-2 py-0.5 text-[10px] font-semibold text-gray-500">
+                      {method}
+                    </span>
+                  ))}
+                </div>
+              )}
               <div className="border-t border-gray-100 pt-3">
                 <ShareButton title={product.title} label={t.share} copied={t.copied} />
               </div>
@@ -443,7 +455,7 @@ export default function ProductDetail({
               <ShieldCheck className="h-5 w-5" aria-hidden="true" /> {t.faqTitle}
             </h3>
             <div className="mt-3 divide-y divide-brand-100 rounded-2xl border border-brand-100 bg-white">
-              {t.faq.map((item) => (
+              {faq.map((item) => (
                 <details key={item.q} className="group px-4 py-3">
                   <summary className="font-deva flex cursor-pointer list-none items-center justify-between gap-3 text-sm font-semibold text-brand-800">
                     {item.q}

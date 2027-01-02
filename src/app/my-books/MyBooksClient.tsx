@@ -10,6 +10,8 @@ import ConsultCard from "@/components/ConsultCard";
 import { getSavedOrders, orderHref, type SavedOrder } from "@/lib/purchases";
 import { sendMyBooks } from "./actions";
 import { NEW_VERSION_TEXT } from "@/lib/stale-action";
+import { ebookOnSale } from "@/lib/store-mode";
+import { PRINT_PRICE } from "@/lib/print-copy";
 import type { SavedOrderStatus } from "@/app/api/orders/status/route";
 
 const digits = (phone: string) => phone.replace(/\D/g, "");
@@ -254,13 +256,13 @@ export default function MyBooksClient({ combos }: { combos: Product[] }) {
                   <div className="flex gap-3">
                     <div className="relative w-16 shrink-0">
                       <CoverImage product={combo} className="aspect-[3/4] w-16 rounded-lg" sizes="64px" />
-                      <span className="absolute -left-1 -top-1 rounded bg-brand-gold px-1 text-[8px] font-black text-brand-teal">SALE</span>
+                      {ebookOnSale(combo.id) && <span className="absolute -left-1 -top-1 rounded bg-brand-gold px-1 text-[8px] font-black text-brand-teal">SALE</span>}
                     </div>
                     <div className="min-w-0">
                       <p className="font-deva line-clamp-2 text-sm font-bold leading-snug text-gray-900">{combo.title}</p>
                       <p className="mt-1 flex items-baseline gap-1.5">
-                        <span className="text-base font-black text-green-600">₹{combo.price}</span>
-                        {combo.mrp > combo.price && <span className="text-xs text-gray-400 line-through">₹{combo.mrp}</span>}
+                        <span className="text-base font-black text-green-600">₹{ebookOnSale(combo.id) ? combo.price : PRINT_PRICE}</span>
+                        {ebookOnSale(combo.id) && combo.mrp > combo.price && <span className="text-xs text-gray-400 line-through">₹{combo.mrp}</span>}
                       </p>
                     </div>
                   </div>

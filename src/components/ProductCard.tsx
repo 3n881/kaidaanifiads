@@ -8,6 +8,9 @@ import { discountPercent, localizeProduct } from "@/lib/catalog";
 import CoverImage from "./CoverImage";
 import BuyButton from "./BuyButton";
 import { UI_COPY } from "@/lib/i18n";
+import { PRINT_PRICE, printPages } from "@/lib/print-copy";
+import { PRINT_SHOP_COPY } from "@/lib/print-shop-copy";
+import { ebookOnSale } from "@/lib/store-mode";
 import { useLanguage } from "./LanguageProvider";
 
 const BADGES = {
@@ -17,6 +20,9 @@ const BADGES = {
 } as const;
 
 const LOADING = { mr: "लोड होत आहे…", hi: "लोड हो रहा है…", en: "Loading…" } as const;
+
+const BUTTON =
+  "font-deva flex min-h-8 max-w-[60%] items-center justify-center rounded-lg bg-brand-teal px-3 py-1 text-center text-[11px] font-bold leading-tight text-white shadow-sm transition-colors hover:bg-brand-teal/90 active:scale-[0.98]";
 
 export default function ProductCard({
   product,
@@ -34,7 +40,9 @@ export default function ProductCard({
   const href = product.isCombo
     ? `/combos/${product.slug}`
     : `/ebooks/${product.slug}`;
-  const pct = discountPercent(product);
+  const ebookSold = ebookOnSale(product.id);
+  // Sold only in print: ₹399 (the MRP), so no struck price, discount badge or offer line.
+  const pct = ebookSold ? discountPercent(product) : 0;
   const badge = BADGES[locale];
   // Tapped card shows a frosted "loading" layer until the book page opens.
   const [opening, setOpening] = useState(false);
@@ -94,7 +102,7 @@ export default function ProductCard({
         </div>
         {/* Pages badge (bottom-left, on translucent black) */}
         <span className="absolute bottom-2 left-2 z-20 rounded-full border border-white/10 bg-black/60 px-2 py-0.5 text-[10px] font-bold text-white backdrop-blur">
-          {product.pages} {copy.pages}
+          {ebookSold ? product.pages : printPages(product)} {copy.pages}
         </span>
       </Link>
 
@@ -117,21 +125,24 @@ export default function ProductCard({
         {/* Price (struck MRP above the price) + compact buy button, as on the original */}
         <div className="mt-auto flex items-center max-[359px]:flex-wrap justify-between gap-2 max-[374px]:gap-1 border-t border-brand-50 pt-3">
           <div className="flex flex-col">
-            {product.mrp > product.price && (
+            {!ebookSold && (
+              <span className="font-deva mb-1 text-[10px] font-bold leading-none text-brand-500">{PRINT_SHOP_COPY[locale].badge}</span>
+            )}
+            {ebookSold && product.mrp > product.price && (
               <span className="mb-1 text-sm font-bold leading-none text-gray-500 line-through decoration-red-500 decoration-2">
                 ₹{product.mrp}
               </span>
             )}
             <span className="flex items-center gap-0.5 text-2xl font-extrabold leading-none text-green-600 sm:text-[26px]">
               <span className="text-base">₹</span>
-              {product.price}
+              {ebookSold ? product.price : PRINT_PRICE}
             </span>
           </div>
-          <BuyButton
-            product={product}
-            showIcon={false}
-            className="font-deva flex min-h-8 max-w-[60%] items-center justify-center rounded-lg bg-brand-teal px-3 py-1 text-center text-[11px] font-bold leading-tight text-white shadow-sm transition-colors hover:bg-brand-teal/90 active:scale-[0.98]"
-          />
+          {ebookSold ? (
+            <BuyButton product={product} showIcon={false} className={BUTTON} />
+          ) : (
+            <Link href={href} onClick={onOpen} className={BUTTON}>{PRINT_SHOP_COPY[locale].card}</Link>
+          )}
         </div>
       </div>
     </article>

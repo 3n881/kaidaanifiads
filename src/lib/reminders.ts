@@ -5,6 +5,7 @@ import { isReminderConfigured, REMINDER_TEMPLATE_NAME, sendPaymentReminder } fro
 import { logWhatsApp } from "./whatsapp-log";
 import { checkOrderWithRazorpay } from "./reconcile";
 import { localizedTitle, normalizeLocale } from "./i18n";
+import { ebookOnSale } from "./store-mode";
 
 // ---------------------------------------------------------------------------
 // "Payment not completed" WhatsApp reminders (Interakt `pending_followup_v2`).
@@ -253,6 +254,8 @@ type RemindResult = "sent" | "refused" | "lost_claim" | "finished" | "paying" | 
 async function remind(order: ReminderOrder): Promise<RemindResult> {
   const admin = getSupabaseAdmin();
   if (!order.products) return "finished";
+  // E-book no longer sold (book is print-only): don't ask the buyer to complete it.
+  if (!ebookOnSale(order.product_id)) return "finished";
 
   // A NEWER attempt on this book by this number exists (pending, finished or
   // paid) → this older one is finished. Checked against the database, not just
@@ -354,6 +357,7 @@ export type AdminReminderResult =
   | "paying"
   | "razorpay_unreachable"
   | "no_number"
+  | "print_only"
   | "too_soon"
   | "off";
 
@@ -383,6 +387,7 @@ export async function sendAdminReminder(orderId: string, by: string): Promise<Ad
   // 1. Still unpaid, with a number.
   if (!order || (order.status !== "created" && order.status !== "failed")) return "not_pending";
   if (!order.buyer_contact || !order.products) return "no_number";
+  if (!ebookOnSale(order.product_id)) return "print_only";
 
   // 2. Only the newest attempt on this book by this number (no duplicates for repeat taps).
   const { count: newer, error: newerError } = await admin

@@ -3,6 +3,8 @@
 // Data fetching lives in `src/lib/products.ts` (server-only, Supabase).
 // ---------------------------------------------------------------------------
 
+import { PRINT_PRICE } from "./print-copy";
+import { ebookOnSale } from "./store-mode";
 import type {
   Product,
   SearchItem,
@@ -167,13 +169,16 @@ export const SORT_OPTIONS: Array<{ key: SortKey; label: string }> = [
   { key: "pages-desc", label: "सर्वाधिक पाने" },
 ];
 
+/** The price on the book's card: the printed copy's when its e-book isn't sold. */
+const shownPrice = (p: Product) => (ebookOnSale(p.id) ? p.price : PRINT_PRICE);
+
 export function sortProducts(items: Product[], key: SortKey): Product[] {
   const arr = [...items];
   switch (key) {
     case "price-asc":
-      return arr.sort((a, b) => a.price - b.price);
+      return arr.sort((a, b) => shownPrice(a) - shownPrice(b));
     case "price-desc":
-      return arr.sort((a, b) => b.price - a.price);
+      return arr.sort((a, b) => shownPrice(b) - shownPrice(a));
     case "pages-desc":
       return arr.sort((a, b) => b.pages - a.pages);
     default:
