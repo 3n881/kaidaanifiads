@@ -38,7 +38,7 @@ export default function ProductGallery({
   previewUrl?: string | null;
   /** Language of the labels (the edition on show). */
   labelsLocale?: Locale;
-  /** Printed-only page: the reader sells the printed copy (₹399), not the e-book. */
+  /** Printed page, or printed copy chosen on the book page: the reader sells the printed copy (₹399), not the e-book. */
   print?: { href: string; label: string; price: number };
 }) {
   const g = GALLERY_COPY[labelsLocale];

@@ -172,6 +172,9 @@ export default function ProductDetail({
     },
   };
 
+  // Printed copy chosen: the phone bar and the preview reader both order it.
+  const printOffer = isPrint ? { href: printHref, label: pt.printOrderShort, price: PRINT_PRICE } : undefined;
+
   return (
     <div className="container-x py-6 lg:py-8">
       <TrackViewContent product={sourceProduct} />
@@ -179,7 +182,7 @@ export default function ProductDetail({
         product={product}
         label={copy.downloadNow}
         options={barOptions}
-        print={isPrint ? { href: printHref, label: pt.printOrderShort, price: PRINT_PRICE } : undefined}
+        print={printOffer}
       />
       <script
         type="application/ld+json"
@@ -202,7 +205,7 @@ export default function ProductDetail({
         {/* Preview viewer — full width on phones; the sticky bar keeps price
             and Buy on screen (as on the previous site). */}
         <div className="mx-auto w-full max-w-md lg:sticky lg:top-24 lg:max-w-none lg:self-start">
-          <ProductGallery key={`${product.id}-${locale}`} product={product} previewUrl={previewUrl} labelsLocale={editionLocale} />
+          <ProductGallery key={`${product.id}-${locale}`} product={product} previewUrl={previewUrl} labelsLocale={editionLocale} print={printOffer} />
         </div>
 
         {/* Info — styling follows the original site's book page */}

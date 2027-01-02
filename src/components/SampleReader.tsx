@@ -39,7 +39,7 @@ export default function SampleReader({
   images: string[];
   startPage?: number;
   g: GalleryCopy;
-  /** Printed-only page: the buttons open the printed checkout instead of the e-book popup. */
+  /** Printed page, or printed copy chosen on the book page: the buttons open the printed checkout instead of the e-book popup. */
   print?: { href: string; label: string; price: number };
   onClose: () => void;
 }) {
