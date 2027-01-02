@@ -40,7 +40,7 @@ export default function ProductCard({
   const href = product.isCombo
     ? `/combos/${product.slug}`
     : `/ebooks/${product.slug}`;
-  const ebookSold = ebookOnSale(product.id);
+  const ebookSold = ebookOnSale(product);
   // Sold only in print: ₹399 (the MRP), so no struck price, discount badge or offer line.
   const pct = ebookSold ? discountPercent(product) : 0;
   const badge = BADGES[locale];

@@ -4,6 +4,8 @@ import { requireAdmin } from "./auth";
 
 export interface AdminProduct {
   id: number;
+  /** E-book hidden, only the printed copy is sold (migration 025). */
+  print_only?: boolean;
   slug: string;
   title: string;
   title_mr: string | null;

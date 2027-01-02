@@ -78,7 +78,7 @@ export default function ProductDetail({
   const [format, setFormat] = useState<"ebook" | "print">("ebook");
   const sourceProduct = family.find((item) => item.id === selectedId) ?? openedProduct;
   // Sold only in print (store-mode.ts): the page is printed-only, with nothing to pick.
-  const ebookSold = ebookOnSale(sourceProduct.id);
+  const ebookSold = ebookOnSale(sourceProduct);
   const isPrint = !ebookSold || format === "print";
   const product = localizeProduct(sourceProduct, locale);
   // Every other title, each shown in its own edition (as on the previous site).

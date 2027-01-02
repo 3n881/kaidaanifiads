@@ -118,7 +118,7 @@ export default function CommandPalette({
                   {p.title}
                 </span>
                 <span className="text-xs text-brand-400">
-                  {p.language} · {ebookOnSale(p.id) ? p.pages : printPages(p)} {UI_COPY[locale].pages} · ₹{ebookOnSale(p.id) ? p.price : PRINT_PRICE}
+                  {p.language} · {ebookOnSale(p) ? p.pages : printPages(p)} {UI_COPY[locale].pages} · ₹{ebookOnSale(p) ? p.price : PRINT_PRICE}
                 </span>
               </span>
             </button>

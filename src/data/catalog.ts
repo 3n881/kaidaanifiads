@@ -48,6 +48,8 @@ export interface Product {
   /** Gradient used for the placeholder cover until a real image is uploaded. */
   cover: { from: string; to: string };
   featured?: boolean;
+  /** Only the printed copy is sold; the e-book is hidden (Dashboard → Products switch). */
+  printOnly?: boolean;
   /** Admin can hide a product without deleting it (defaults to visible). */
   active?: boolean;
   /** Legal category (from DB `category` column). */
@@ -67,7 +69,7 @@ export interface Product {
 /** Slim product shape for the site-wide search box (shipped on every page). */
 export type SearchItem = Pick<
   Product,
-  "id" | "slug" | "title" | "price" | "pages" | "language" | "isCombo" | "localized" | "availableLocales"
+  "id" | "slug" | "title" | "price" | "pages" | "language" | "isCombo" | "localized" | "availableLocales" | "printOnly"
 >;
 
 /** Deterministic gradient placeholder cover for a given product id. */

@@ -47,6 +47,7 @@ create table if not exists public.products (
   gallery_images_en text[] not null default '{}',
   available_locales text[] not null default '{}',
   featured      boolean default false,
+  print_only    boolean not null default false, -- 025: e-book hidden, only the printed copy is sold
   active        boolean default true,
   sort_order    integer default 0,
   created_at    timestamptz default now()

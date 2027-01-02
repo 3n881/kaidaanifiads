@@ -30,7 +30,7 @@ export default function PrintedLanding({ product: source }: { product: Product }
   const pt = PRINT_COPY[editionLocale];
   const href = `/print-order/${source.slug}`;
   // "You can buy the PDF separately" only while this book's e-book is on sale.
-  const pdfAnswer = ebookOnSale(source.id) ? null : PRINT_SHOP_COPY[editionLocale].noPdf;
+  const pdfAnswer = ebookOnSale(source) ? null : PRINT_SHOP_COPY[editionLocale].noPdf;
   const faq = c.faq.map(([q, a]): [string, string] => [q, pdfAnswer && q.includes("PDF") ? pdfAnswer : a]);
   // Same printed offer in the preview reader and the phone bar.
   const print = { href, label: pt.printOrderShort, price: PRINT_PRICE };

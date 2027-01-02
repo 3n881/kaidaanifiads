@@ -170,7 +170,7 @@ export const SORT_OPTIONS: Array<{ key: SortKey; label: string }> = [
 ];
 
 /** The price on the book's card: the printed copy's when its e-book isn't sold. */
-const shownPrice = (p: Product) => (ebookOnSale(p.id) ? p.price : PRINT_PRICE);
+const shownPrice = (p: Product) => (ebookOnSale(p) ? p.price : PRINT_PRICE);
 
 export function sortProducts(items: Product[], key: SortKey): Product[] {
   const arr = [...items];

@@ -411,6 +411,32 @@ export async function toggleActive(id: number, active: boolean) {
   await revalidatePublic();
 }
 
+/**
+ * "E-book" switch of a book (products.print_only). Off: visitors see and can order
+ * only the printed copy. On: refused when there is no PDF to deliver. Checkout reads
+ * the database, so payments follow at once; pages within 5 min (the other app
+ * container keeps its own page cache).
+ */
+export async function setEbookOnSale(id: number, on: boolean): Promise<{ ok: boolean; message: string }> {
+  await requireAdmin();
+  if (on) {
+    const { getDeliverableItems } = await import("@/lib/orders");
+    const editions = await Promise.all((["mr", "hi", "en"] as const).map((locale) => getDeliverableItems(id, locale)));
+    if (!editions.some((items) => items.length > 0)) return { ok: false, message: "No PDF uploaded for this book. Add it first (Edit)." };
+  }
+  const { data, error } = await getSupabaseAdmin()
+    .from("products")
+    .update({ print_only: !on })
+    .eq("id", id)
+    .select("slug, is_combo")
+    .maybeSingle();
+  if (error || !data) return { ok: false, message: "Not saved. Please try again." };
+  await revalidatePublic(data.slug, data.is_combo);
+  revalidatePath(`/printed/${data.slug}`);
+  revalidatePath("/dashboard/products");
+  return { ok: true, message: "Saved. The website updates within 5 minutes." };
+}
+
 /** Marks a contact-page message as handled (or back to open). */
 export async function setMessageHandled(id: string, handled: boolean) {
   await requireAdmin();

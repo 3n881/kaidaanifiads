@@ -4,7 +4,6 @@ import { useEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
 import { Scale, X } from "lucide-react";
 import type { Locale } from "@/lib/i18n";
-import { isPrintOnlyPath } from "@/lib/store-mode";
 import { useLanguage } from "./LanguageProvider";
 
 type Activity = { name: string; city: string };
@@ -89,13 +88,13 @@ function relativeTime(locale: Locale): string {
 }
 
 function isStorefront(pathname: string): boolean {
-  // "just bought an e-book" makes no sense on a book sold only in print.
-  if (isPrintOnlyPath(pathname)) return false;
   return pathname === "/" || pathname.startsWith("/ebooks") || pathname.startsWith("/combos");
 }
 
-export default function BuyerActivityToast() {
+export default function BuyerActivityToast({ printOnlySlugs }: { printOnlySlugs: string[] }) {
   const pathname = usePathname();
+  // "just bought an e-book" makes no sense on a book sold only in print.
+  const onPrintOnlyBook = printOnlySlugs.includes(pathname.split("/")[2] ?? "");
   const { locale, chosen } = useLanguage();
   const [index, setIndex] = useState(0);
   const [time, setTime] = useState("");
@@ -106,7 +105,7 @@ export default function BuyerActivityToast() {
   const contextKey = `${locale}:${pathname}`;
 
   useEffect(() => {
-    if (chosen !== true || dismissed || !isStorefront(pathname)) {
+    if (chosen !== true || dismissed || onPrintOnlyBook || !isStorefront(pathname)) {
       return;
     }
 
@@ -134,7 +133,7 @@ export default function BuyerActivityToast() {
       window.clearTimeout(showTimer);
       window.clearTimeout(hideTimer);
     };
-  }, [chosen, contextKey, dismissed, locale, pathname]);
+  }, [chosen, contextKey, dismissed, locale, onPrintOnlyBook, pathname]);
 
   if (!isStorefront(pathname) || chosen !== true || dismissed) return null;
 

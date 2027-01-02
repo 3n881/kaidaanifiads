@@ -1,5 +1,5 @@
 // CLIENT-SAFE: texts for the books sold only as the printed copy
-// (PRINT_ONLY_BOOKS, src/lib/store-mode.ts). No ₹50 / ₹449 here: checkout only.
+// (the "E-book" switch in Dashboard → Products, src/lib/store-mode.ts). No ₹50 / ₹449 here: checkout only.
 import type { Locale } from "./i18n";
 
 type Faq = Array<{ q: string; a: string }>;

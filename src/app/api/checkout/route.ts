@@ -12,7 +12,6 @@ import { getDeliverableItems, orderPagePath } from "@/lib/orders";
 import { isLocale, localizedTitle, normalizeLocale } from "@/lib/i18n";
 import { editionLocaleFor } from "@/lib/catalog";
 import { collectMetaSignals } from "@/lib/meta-capi";
-import { ebookOnSale } from "@/lib/store-mode";
 import { cleanBuyerName, cleanIndianMobile } from "@/lib/buyer";
 import { saveLead } from "@/lib/leads";
 import { scheduleLeftReminder } from "@/lib/reminders";
@@ -42,7 +41,7 @@ export async function POST(req: NextRequest) {
   }
 }
 
-// Book sold only in print (store-mode.ts): a tab opened before that may still show the e-book popup.
+// Book sold only in print (Dashboard → Products switch): a tab opened before that may still show the e-book popup.
 const PRINT_ONLY_MESSAGE =
   "या पुस्तकाचे ई-बुक (PDF) सध्या उपलब्ध नाही. छापील पुस्तक घरपोच मिळते — कृपया पान रिफ्रेश करा. / This e-book is not available right now. Please refresh the page to order the printed book.";
 
@@ -85,7 +84,7 @@ async function handle(req: NextRequest) {
   // Price is always read from the database — never from the browser.
   let { data: product, error: productError } = await admin
     .from("products")
-    .select("id, title, title_mr, title_hi, title_en, price, slug, language, available_locales")
+    .select("id, title, title_mr, title_hi, title_en, price, slug, language, available_locales, print_only")
     .eq("slug", slug)
     .eq("active", true)
     .maybeSingle();
@@ -102,7 +101,7 @@ async function handle(req: NextRequest) {
   if (!product) {
     return NextResponse.json({ error: "product not found" }, { status: 404 });
   }
-  if (!ebookOnSale(product.id)) {
+  if (product.print_only) {
     return NextResponse.json({ error: PRINT_ONLY_MESSAGE }, { status: 410 });
   }
   // Don't take money for something we can't deliver (single PDF, or the

@@ -18,7 +18,7 @@ import {
 // Public catalog columns only — never pdf_path (private storage paths stay
 // server-side; the pages are cached and shipped to every visitor).
 const PUBLIC_COLUMNS =
-  "id, slug, title, short_description, description, mrp, price, pages, language, is_combo, set_size, rating, category, cover_image, gallery_images, available_locales, featured, active, title_mr, title_hi, title_en, short_description_mr, short_description_hi, short_description_en, description_mr, description_hi, description_en, pages_mr, pages_hi, pages_en, cover_image_mr, cover_image_hi, cover_image_en, gallery_images_mr, gallery_images_hi, gallery_images_en, reader_pages_mr, reader_pages_hi, reader_pages_en";
+  "id, slug, title, short_description, description, mrp, price, pages, language, is_combo, set_size, rating, category, cover_image, gallery_images, available_locales, featured, active, title_mr, title_hi, title_en, short_description_mr, short_description_hi, short_description_en, description_mr, description_hi, description_en, pages_mr, pages_hi, pages_en, cover_image_mr, cover_image_hi, cover_image_en, gallery_images_mr, gallery_images_hi, gallery_images_en, reader_pages_mr, reader_pages_hi, reader_pages_en, print_only";
 const V4_PUBLIC_COLUMNS =
   "id, slug, title, short_description, description, mrp, price, pages, language, is_combo, set_size, rating, category, cover_image, gallery_images, available_locales, featured, active, title_mr, title_hi, title_en, short_description_mr, short_description_hi, short_description_en, description_mr, description_hi, description_en, pages_mr, pages_hi, pages_en, cover_image_mr, cover_image_hi, cover_image_en, gallery_images_mr, gallery_images_hi, gallery_images_en";
 const V3_PUBLIC_COLUMNS =
@@ -66,6 +66,7 @@ interface ProductRow {
   reader_pages_en?: string[] | null;
   featured: boolean | null;
   active: boolean | null;
+  print_only?: boolean | null;
 }
 
 function rowToProduct(r: ProductRow): Product {
@@ -110,6 +111,7 @@ function rowToProduct(r: ProductRow): Product {
     localized: { mr: marathi, hi: edition("hi"), en: edition("en") },
     featured: Boolean(r.featured),
     active: r.active ?? true,
+    printOnly: r.print_only ?? false,
   };
 }
 
@@ -167,7 +169,7 @@ async function fetchCatalogFromSupabase(): Promise<Product[]> {
 
 // Errors are thrown, never cached — a failed read is retried next request.
 const loadFromSupabase = cache(
-  unstable_cache(fetchCatalogFromSupabase, ["public-catalog-v1"], {
+  unstable_cache(fetchCatalogFromSupabase, ["public-catalog-v2"], {
     revalidate: 300,
     tags: [CATALOG_TAG],
   }),
@@ -196,8 +198,7 @@ function inPrintWords(product: Product): Product {
 async function loadCatalog(): Promise<Product[]> {
   if (!isSupabaseConfigured) return [...seedEbooks, ...seedCombos];
   const catalog = await loadFromSupabase();
-  // Outside the cached read, so the stored catalog never depends on the list.
-  return catalog.map((product) => (ebookOnSale(product.id) ? product : inPrintWords(product)));
+  return catalog.map((product) => (ebookOnSale(product) ? product : inPrintWords(product)));
 }
 
 // --------------------------------- Reads -----------------------------------

@@ -71,8 +71,8 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
   let searchItems: SearchItem[] = [];
   try {
     searchItems = (await getAllProducts()).map(
-      ({ id, slug, title, price, pages, language, isCombo, localized, availableLocales }) => ({
-        id, slug, title, price, pages, language, isCombo, localized, availableLocales,
+      ({ id, slug, title, price, pages, language, isCombo, localized, availableLocales, printOnly }) => ({
+        id, slug, title, price, pages, language, isCombo, localized, availableLocales, printOnly,
       }),
     );
   } catch {
@@ -97,7 +97,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
           </main>
           <AdminChromeGate>
             <Footer />
-            <BuyerActivityToast />
+            <BuyerActivityToast printOnlySlugs={searchItems.filter((book) => book.printOnly).map((book) => book.slug)} />
             <WhatsAppFab />
             <BackToTop />
             <BottomNav />
