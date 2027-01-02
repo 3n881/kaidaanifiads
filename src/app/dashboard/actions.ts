@@ -9,7 +9,8 @@ import { ADMIN_DATA_TAG } from "@/lib/sales";
 import { ADMIN_UPLOAD_TIMEOUT_MS, getSupabaseAdmin } from "@/lib/supabase/server";
 import { createSupabaseServerClient } from "@/lib/supabase/ssr-server";
 import { nextProductId } from "@/lib/admin";
-import { purgeFiles, purgePublicPages } from "@/lib/cdn";
+import { purgeFiles } from "@/lib/cdn";
+import { refreshPublicPages } from "@/lib/refresh";
 import { COVER_WIDTHS, coverVariantPath } from "@/lib/covers";
 import { toBookShape } from "@/lib/book-shape";
 import { isLocale, type Locale } from "@/lib/i18n";
@@ -27,9 +28,9 @@ async function revalidatePublic(slug?: string, isCombo?: boolean) {
   if (slug) revalidatePath(`/${isCombo ? "combos" : "ebooks"}/${slug}`);
   revalidatePath("/sitemap.xml");
   revalidatePath("/dashboard");
-  // /ebooks and /combos prefixes cover every detail page and RSC variant;
-  // the sitemap so Google sees new books the same day (Cloudflare keeps it 1 day).
-  await purgePublicPages(["/", "/ebooks", "/combos", "/sitemap.xml"]);
+  // The other app container and Cloudflare. /ebooks and /combos prefixes cover every
+  // detail page and RSC variant; the sitemap so Google sees new books the same day.
+  await refreshPublicPages();
 }
 
 function slugify(input: string): string {
@@ -414,8 +415,7 @@ export async function toggleActive(id: number, active: boolean) {
 /**
  * "E-book" switch of a book (products.print_only). Off: visitors see and can order
  * only the printed copy. On: refused when there is no PDF to deliver. Checkout reads
- * the database, so payments follow at once; pages within 5 min (the other app
- * container keeps its own page cache).
+ * the database, so payments follow at once; pages right after (src/lib/refresh.ts).
  */
 export async function setEbookOnSale(id: number, on: boolean): Promise<{ ok: boolean; message: string }> {
   await requireAdmin();
@@ -434,7 +434,7 @@ export async function setEbookOnSale(id: number, on: boolean): Promise<{ ok: boo
   await revalidatePublic(data.slug, data.is_combo);
   revalidatePath(`/printed/${data.slug}`);
   revalidatePath("/dashboard/products");
-  return { ok: true, message: "Saved. The website updates within 5 minutes." };
+  return { ok: true, message: "Saved. The website updates in a minute or two." };
 }
 
 /** Marks a contact-page message as handled (or back to open). */

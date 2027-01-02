@@ -1,4 +1,3 @@
-import crypto from "crypto";
 import { NextResponse, type NextRequest } from "next/server";
 import { reconcileRecentOrders } from "@/lib/reconcile";
 import { reconcilePrintOrders } from "@/lib/print-orders";
@@ -7,18 +6,10 @@ import { sendPaymentReminders } from "@/lib/reminders";
 import { sendLeadFollowups } from "@/lib/leads";
 import { backfillFailureReasons } from "@/lib/payment-failure";
 import { DatabaseUnavailableError } from "@/lib/supabase/server";
+import { hasServerSecret } from "@/lib/server-secret";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-
-const CRON_SECRET = process.env.CRON_SECRET ?? "";
-
-function authorized(req: NextRequest): boolean {
-  if (CRON_SECRET.length < 32) return false; // disabled until a real secret is set
-  const given = Buffer.from(req.headers.get("authorization") ?? "");
-  const expected = Buffer.from(`Bearer ${CRON_SECRET}`);
-  return given.length === expected.length && crypto.timingSafeEqual(given, expected);
-}
 
 /**
  * POST /api/cron/reconcile — marks orders paid that Razorpay captured but we
@@ -26,7 +17,7 @@ function authorized(req: NextRequest): boolean {
  * Called every 10 minutes by .github/workflows/reconcile.yml.
  */
 export async function POST(req: NextRequest) {
-  if (!authorized(req)) {
+  if (!hasServerSecret(req.headers.get("authorization"))) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
   let result: Awaited<ReturnType<typeof reconcileRecentOrders>>;
